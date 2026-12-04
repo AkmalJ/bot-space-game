@@ -99,10 +99,57 @@ function paintGlyphTexture(seedText) {
   return canvas;
 }
 
+// A greyscale stone skin — value noise, pits and hairline cracks —
+// multiplied under every stone material's colour tint. Flat colour is
+// what makes a mesh read as plastic; grain is what makes it read as rock.
+function paintStoneTexture(seed) {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const img = ctx.createImageData(size, size);
+  const noise = makeNoise2D(seed * 449 + 23);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const idx = (y * size + x) * 4;
+      const n = fbm2(noise, (x / size) * 6, (y / size) * 6, 4);
+      const fine = fbm2(noise, (x / size) * 34, (y / size) * 34, 2);
+      let v = 148 + n * 74 + fine * 26;
+      const pit = fbm2(noise, (x / size) * 52 + 17, (y / size) * 52 + 3, 1);
+      if (pit > 0.42) v *= 0.62;
+      img.data[idx] = v;
+      img.data[idx + 1] = v;
+      img.data[idx + 2] = v * 1.04;
+      img.data[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  ctx.strokeStyle = 'rgba(20,20,26,0.5)';
+  ctx.lineWidth = 1.4;
+  const rng = mulberry32(seed * 977 + 41);
+  for (let c = 0; c < 7; c++) {
+    ctx.beginPath();
+    let cx = rng() * size;
+    let cy = rng() * size;
+    ctx.moveTo(cx, cy);
+    for (let s = 0; s < 5; s++) {
+      cx += rngRange(rng, -26, 26);
+      cy += rngRange(rng, 8, 30);
+      ctx.lineTo(cx, cy);
+    }
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+
 function buildSiteStructure(kind, palette) {
   const group = new THREE.Group();
-  const stone = new THREE.MeshStandardMaterial({ color: new THREE.Color(palette[1]).lerp(new THREE.Color(palette[3]), 0.28), roughness: 0.95 });
-  const darkStone = new THREE.MeshStandardMaterial({ color: new THREE.Color(palette[0]), roughness: 0.9 });
+  const stoneTex = paintStoneTexture(kind.length * 31 + 7);
+  const stone = new THREE.MeshStandardMaterial({ color: new THREE.Color(palette[1]).lerp(new THREE.Color(palette[3]), 0.28), roughness: 0.95, map: stoneTex, bumpMap: stoneTex, bumpScale: 1.6 });
+  const darkStone = new THREE.MeshStandardMaterial({ color: new THREE.Color(palette[0]), roughness: 0.9, map: stoneTex });
   const glow = new THREE.MeshBasicMaterial({ color: 0x8ef7ff });
   // Every site stands on a paved plaza disc, so it reads as built ground
   // the rover has driven onto, not furniture dropped on dirt.
@@ -311,7 +358,11 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
     const y = posAttr.getY(i);
     const d = Math.hypot(x, y);
     const apron = Math.min(1, Math.max(0, (d - 24) / 60));
-    const lift = apron * (fbm2(groundNoise, x * 0.016 + 7, y * 0.016 + 2, 3) * 13 + fbm2(groundNoise, x * 0.09, y * 0.09, 2) * 1.4);
+    // Rolling fbm dunes PLUS a ridged crest field: the ridge term is
+    // what breaks the molded-plastic smoothness — real ground has
+    // sharp backs and broken slopes, not soap bubbles.
+    const ridge = 1 - Math.abs(fbm2(groundNoise, x * 0.03 + 21, y * 0.03 + 13, 3));
+    const lift = apron * (fbm2(groundNoise, x * 0.016 + 7, y * 0.016 + 2, 3) * 13 + fbm2(groundNoise, x * 0.09, y * 0.09, 2) * 1.4 + ridge * ridge * 4.2);
     posAttr.setZ(i, lift);
   }
   groundGeo.computeVertexNormals();
@@ -321,7 +372,11 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
     const colors = new Float32Array(posAttr.count * 3);
     for (let i = 0; i < posAttr.count; i++) {
       const lift = posAttr.getZ(i);
-      const shade = Math.max(0.52, Math.min(1.14, 0.78 + lift * 0.045));
+      // A low-frequency patch field on top of the height shading: broad
+      // dark maria and pale dust sheets, so the ground is a landscape
+      // with regions, not one sheet of vinyl.
+      const patch = fbm2(groundNoise, posAttr.getX(i) * 0.006 + 3, posAttr.getY(i) * 0.006 + 9, 2);
+      const shade = Math.max(0.4, Math.min(1.16, (0.78 + lift * 0.045) * (0.84 + patch * 0.34)));
       colors[i * 3] = shade;
       colors[i * 3 + 1] = shade;
       colors[i * 3 + 2] = shade * (lift > 2 ? 1.04 : 0.97);
@@ -333,7 +388,8 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
   const groundLiftAt = (wx, wz) => {
     const d = Math.hypot(wx, wz);
     const apron = Math.min(1, Math.max(0, (d - 24) / 60));
-    return apron * (fbm2(groundNoise, wx * 0.016 + 7, -wz * 0.016 + 2, 3) * 13 + fbm2(groundNoise, wx * 0.09, -wz * 0.09, 2) * 1.4);
+    const ridge = 1 - Math.abs(fbm2(groundNoise, wx * 0.03 + 21, -wz * 0.03 + 13, 3));
+    return apron * (fbm2(groundNoise, wx * 0.016 + 7, -wz * 0.016 + 2, 3) * 13 + fbm2(groundNoise, wx * 0.09, -wz * 0.09, 2) * 1.4 + ridge * ridge * 4.2);
   };
   const groundTex = paintGroundTexture(pal, planet.seed);
   const groundMat = new THREE.MeshStandardMaterial({
@@ -350,7 +406,8 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
   // Scattered rocks in three shared shapes, and — in the dark — glow
   // crystals pushing out of the ground all over the site ring.
   const rockGeos = [new THREE.IcosahedronGeometry(1.4, 0), new THREE.IcosahedronGeometry(1, 1), new THREE.DodecahedronGeometry(1.2, 0)];
-  const rockMats = [0, 1, 2].map((i) => new THREE.MeshStandardMaterial({ color: new THREE.Color(pal[i]), roughness: 1 }));
+  const rockTex = paintStoneTexture(planet.seed + 3);
+  const rockMats = [0, 1, 2].map((i) => new THREE.MeshStandardMaterial({ color: new THREE.Color(pal[i]), roughness: 1, map: rockTex, bumpMap: rockTex, bumpScale: 1.2 }));
   for (let i = 0; i < 150; i++) {
     const rock = new THREE.Mesh(rockGeos[i % 3], rockMats[i % 3]);
     const a = rng() * Math.PI * 2;
@@ -503,11 +560,25 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
   }
   const light = new THREE.DirectionalLight(inUmbra ? 0x7a96cc : 0xffe9bb, inUmbra ? 1.3 : 1.6);
   light.position.set(120, 160, -80);
+  // Shadows over the working area: the landing apron, the sites ring
+  // and the way between them.
+  light.castShadow = true;
+  light.shadow.mapSize.set(2048, 2048);
+  light.shadow.camera.left = -190;
+  light.shadow.camera.right = 190;
+  light.shadow.camera.top = 190;
+  light.shadow.camera.bottom = -190;
+  light.shadow.camera.near = 10;
+  light.shadow.camera.far = 620;
+  light.shadow.bias = -0.0004;
+  light.shadow.normalBias = 1.6;
   scene.add(light);
-  scene.add(new THREE.AmbientLight(inUmbra ? 0x46587e : 0x66707f, inUmbra ? 1.3 : 0.9));
+  scene.add(new THREE.AmbientLight(inUmbra ? 0x46587e : 0x66707f, inUmbra ? 1.0 : 0.9));
   // Hemisphere fill: sky colour from above, ground colour from below,
   // so slopes shade softly instead of flipping between two flat tones.
-  scene.add(new THREE.HemisphereLight(new THREE.Color(pal[3]), new THREE.Color(pal[0]), inUmbra ? 0.85 : 0.65));
+  // In the umbra it stays low — night is the point; the lamps, the
+  // headlight and the shrine carry the light that matters.
+  scene.add(new THREE.HemisphereLight(new THREE.Color(pal[3]), new THREE.Color(pal[0]), inUmbra ? 0.6 : 0.65));
 
   // The sites themselves, placed on a ring the rover can drive.
   const siteObjects = [];
@@ -551,6 +622,16 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
     }
   }
 
+  // The beacon core throws real light: a cyan point light at the
+  // shrine, so its glow spills across the plaza and the last stretch
+  // of the way — the objective lights the ground around it.
+  const beaconLightEntry = siteObjects.find((o) => o.site.name.includes('beacon plinth'));
+  if (beaconLightEntry) {
+    const coreLight = new THREE.PointLight(0x7ae8ff, 2.2, 150, 0);
+    coreLight.position.set(beaconLightEntry.holder.position.x, beaconLightEntry.holder.position.y + 10, beaconLightEntry.holder.position.z);
+    scene.add(coreLight);
+  }
+
   // The Processional Way: from the landing apron to the beacon shrine,
   // a double row of broken pillars with lamp stones between them — the
   // route the rover drives, drawn on the land itself. In the dark the
@@ -565,7 +646,7 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
     const wayLen = Math.hypot(target.x - 0, target.z - 16);
     const wdir = { x: (target.x - 0) / wayLen, z: (target.z - 16) / wayLen };
     const wperp = { x: -wdir.z, z: wdir.x };
-    const wayStone = new THREE.MeshStandardMaterial({ color: new THREE.Color(pal[2]).lerp(new THREE.Color(pal[3]), 0.25), roughness: 0.95 });
+    const wayStone = new THREE.MeshStandardMaterial({ color: new THREE.Color(pal[2]).lerp(new THREE.Color(pal[3]), 0.25), roughness: 0.95, map: rockTex, bumpMap: rockTex, bumpScale: 1.4 });
     const wayGlow = new THREE.MeshBasicMaterial({ color: 0x8ef7ff });
     const pillarGeo = new THREE.CylinderGeometry(0.8, 1.2, 1, 8);
     const steps = Math.floor((wayLen - 22) / 9.5);
@@ -607,5 +688,16 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
   scene.add(headlight);
   scene.add(headlight.target);
 
-  return { scene, rover, siteObjects, headlight };
+  // Every solid mesh casts and receives: structures sit IN the land,
+  // the rover sits ON it, rocks stop hovering. Glow, glass and sky
+  // materials (anything not MeshStandardMaterial) stay out of it.
+  scene.traverse((obj) => {
+    if (obj.isMesh && obj.material && obj.material.isMeshStandardMaterial) {
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+    }
+  });
+  ground.castShadow = false;
+
+  return { scene, rover, siteObjects, headlight, groundLiftAt };
 }

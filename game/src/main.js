@@ -88,6 +88,10 @@ renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
 // deepens the shadows across every scene — flight, orbit and surface.
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.12;
+// Real shadows: objects that cast and ground that receives are what
+// separate a place from a playset — nothing floats, everything sits.
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.5, 12000);
 const flightWorld = buildFlightScene(sector);
 const pulse = new ScanPulse(flightWorld.scene);
@@ -283,7 +287,7 @@ if (SHOT) {
     if (plinth) {
       const p = plinth.holder.position;
       const rover = surfaceWorld.rover;
-      rover.position.set(p.x - 9, 0, p.z + 25);
+      rover.position.set(p.x - 9, surfaceWorld.groundLiftAt(p.x - 9, p.z + 25), p.z + 25);
       const dx = p.x - rover.position.x;
       const dz = p.z - rover.position.z;
       roverHeading = Math.atan2(-dx, -dz);
@@ -401,6 +405,9 @@ function frame(now) {
     const rover = surfaceWorld.rover;
     rover.position.x += -Math.sin(roverHeading) * speed * dt;
     rover.position.z += -Math.cos(roverHeading) * speed * dt;
+    // The rover rides the land: its height is the ground's lift at its
+    // wheels, every frame — no sinking into rises, no hovering over dips.
+    rover.position.y = surfaceWorld.groundLiftAt(rover.position.x, rover.position.z);
     const rr = Math.hypot(rover.position.x, rover.position.z);
     if (rr > 330) { rover.position.multiplyScalar(330 / rr); }
     rover.rotation.y = roverHeading;
