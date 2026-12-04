@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { mulberry32, rngRange, makeNoise2D, fbm2 } from './seededRandom.js';
 import { buildRover } from './shipModel.js';
 import { makeTextSprite } from './flightScene.js';
-import { paintPlanetTexture, paintGlowSprite } from './planetTextures.js';
+import { paintPlanetTexture, paintGlowSprite, paintStarTexture } from './planetTextures.js';
 import { planetClassById } from './planetClasses.js';
 
 // The ground skin: the class palette run through the same Perlin field
@@ -233,11 +233,11 @@ function paintSkyTexture(palette, atmosphere, inUmbra, seed = 7) {
   canvas.height = 256;
   const ctx = canvas.getContext('2d');
   const grad = ctx.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0, inUmbra ? '#04050d' : '#060a18');
-  grad.addColorStop(0.45, inUmbra ? '#0a1020' : palette[0]);
-  grad.addColorStop(0.72, atmosphere);
-  grad.addColorStop(0.78, inUmbra ? '#131c30' : palette[1]);
-  grad.addColorStop(1, inUmbra ? '#0a0f1e' : palette[0]);
+  grad.addColorStop(0, inUmbra ? '#01020a' : '#060a18');
+  grad.addColorStop(0.45, inUmbra ? '#060b1a' : palette[0]);
+  grad.addColorStop(0.7, atmosphere);
+  grad.addColorStop(0.78, inUmbra ? '#101a30' : palette[1]);
+  grad.addColorStop(1, inUmbra ? '#070c18' : palette[0]);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 256);
   const rng = mulberry32(seed * 331 + 5);
@@ -437,24 +437,37 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
     starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
     scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xcfe0ff, size: 2.2, sizeAttenuation: true, fog: false })));
   }
-  // A sister world hanging in this sky, wearing its own painted skin.
+  // A sister world hanging in this sky, wearing its own painted skin —
+  // lit by the scene's real lights, so it has a terminator and a dark
+  // side like a world, not a sticker.
   const skyClasses = ['garden', 'ocean', 'desert', 'frozen'];
   const skyClass = planetClassById(skyClasses[planet.seed % skyClasses.length]);
   const skySkin = paintPlanetTexture(skyClass, planet.seed + 41);
   const skyPlanet = new THREE.Mesh(
-    new THREE.SphereGeometry(38, 24, 18),
-    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(skySkin.map), fog: false })
+    new THREE.SphereGeometry(38, 28, 20),
+    new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(skySkin.map), roughness: 0.9, metalness: 0, fog: false, emissive: 0x5a657c, emissiveMap: new THREE.CanvasTexture(skySkin.map), emissiveIntensity: 0.38 })
   );
-  skyPlanet.position.set(-150, 108, -330);
+  skyPlanet.position.set(-260, 40, -560);
   scene.add(skyPlanet);
+  const skyHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(paintGlowSprite('rgba(150,190,255,1)')), transparent: true, opacity: 0.15, depthWrite: false, fog: false }));
+  skyHalo.position.copy(skyPlanet.position);
+  skyHalo.scale.set(110, 110, 1);
+  scene.add(skyHalo);
 
-  // Sky furniture: the parent star's disc and, in shadow, the Eclipser.
-  const sun = new THREE.Mesh(new THREE.SphereGeometry(16, 16, 12), new THREE.MeshBasicMaterial({ color: inUmbra ? 0x2a3348 : 0xffe9bb }));
-  sun.position.set(190, 130, -260);
+  // Sky furniture: the parent star — a granulated fireball with a real
+  // corona — and, in shadow, the Eclipser's disc parked across it, wide
+  // enough to swallow the star's face and leave the corona burning
+  // around it: an eclipse, readable from the ground.
+  const sun = new THREE.Mesh(new THREE.SphereGeometry(16, 20, 14), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(paintStarTexture(planet.seed + 7)), fog: false }));
+  sun.position.set(300, 42, -430);
   scene.add(sun);
+  const corona = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(paintGlowSprite('rgba(255,170,70,1)')), transparent: true, opacity: inUmbra ? 0.85 : 0.6, depthWrite: false, fog: false }));
+  corona.position.copy(sun.position);
+  corona.scale.set(95, 95, 1);
+  scene.add(corona);
   if (inUmbra) {
-    const disc = new THREE.Mesh(new THREE.SphereGeometry(13, 16, 12), new THREE.MeshBasicMaterial({ color: 0x02030a }));
-    disc.position.set(178, 124, -262);
+    const disc = new THREE.Mesh(new THREE.SphereGeometry(15, 20, 14), new THREE.MeshBasicMaterial({ color: 0x01020a, fog: false }));
+    disc.position.set(285, 40, -408);
     scene.add(disc);
   }
   const light = new THREE.DirectionalLight(inUmbra ? 0x7a96cc : 0xffe9bb, inUmbra ? 1.3 : 1.6);
