@@ -1,60 +1,234 @@
-// Paints each planet's skin on a canvas: banded, mottled and cratered from
-// its class palette and its own seed, so 192 worlds share eight families
-// but no two skins. The painter runs once per planet at sector build and
-// the result is a plain CanvasTexture — no image files, no network.
+// Paints each planet's skin per-pixel from a seeded Perlin field, so a
+// world is a place with geography — continents with coastlines, storm
+// bands with a great spot, lava fields split by glowing cracks — not a
+// striped ball. Three canvases come out of one field pass: the colour
+// map, a bump map from the same field, and an emissive map for the
+// classes that glow (ember cracks, storm charge, relic ley-lines).
+// Painters run once per planet at sector build; plain CanvasTextures,
+// no image files, no network.
 
-import { mulberry32, rngRange } from './seededRandom.js';
+import { mulberry32, rngRange, makeNoise2D, fbm2 } from './seededRandom.js';
 
-export function paintPlanetTexture(planetClass, seed, size = 256) {
+const GIANTS = new Set(['storm']);
+const WATERS = new Set(['ocean', 'verdant', 'garden']);
+const EMISSIVE_COLORS = { ember: '#ff5a1a', storm: '#9a6aff', relic: '#57e8ff' };
+
+function hexRgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function mixRgb(a, b, t) {
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+}
+
+// A horizontal field with no seam: the field at x is blended toward the
+// field one period back, so the texture wraps around the sphere cleanly.
+function makeWrapField(noise, periodX, periodY) {
+  return (x01, y01, octaves = 4) => {
+    const nx = x01 * periodX;
+    const ny = y01 * periodY;
+    const a = fbm2(noise, nx, ny, octaves);
+    const b = fbm2(noise, nx - periodX, ny, octaves);
+    return a * (1 - x01) + b * x01;
+  };
+}
+
+export function paintPlanetTexture(planetClass, seed, width = 256) {
+  const height = width / 2;
+  const pal = planetClass.palette.map(hexRgb);
+  const noise = makeNoise2D(seed * 7919 + 13);
+  const detail = makeNoise2D(seed * 31 + 7);
+  const field = makeWrapField(noise, 5, 2.6);
+  const isGiant = GIANTS.has(planetClass.id);
+  const isWater = WATERS.has(planetClass.id);
+  const glowColor = EMISSIVE_COLORS[planetClass.id] ? hexRgb(EMISSIVE_COLORS[planetClass.id]) : null;
+
+  const mapCanvas = document.createElement('canvas');
+  mapCanvas.width = width;
+  mapCanvas.height = height;
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = width;
+  bumpCanvas.height = height;
+  const glowCanvas = glowColor ? document.createElement('canvas') : null;
+  if (glowCanvas) {
+    glowCanvas.width = width;
+    glowCanvas.height = height;
+  }
+  const mctx = mapCanvas.getContext('2d');
+  const bctx = bumpCanvas.getContext('2d');
+  const gctx = glowCanvas ? glowCanvas.getContext('2d') : null;
+  const mImg = mctx.createImageData(width, height);
+  const bImg = bctx.createImageData(width, height);
+  const gImg = gctx ? gctx.createImageData(width, height) : null;
+  if (gImg) {
+    for (let i = 0; i < gImg.data.length; i += 4) {
+      gImg.data[i + 3] = 255;
+    }
+  }
+
+  for (let y = 0; y < height; y++) {
+    const v = y / height; // 0 top (north pole) → 1 bottom
+    const lat = Math.abs(v - 0.5) * 2; // 0 equator → 1 poles
+    for (let x = 0; x < width; x++) {
+      const u = x / width;
+      const idx = (y * width + x) * 4;
+      let rgb;
+      let bump;
+      let glow = 0;
+      if (isGiant) {
+        // Storm bands: latitude bands warped by the field, plus a great
+        // oval spot drifting off the equator.
+        const warp = field(u, v, 3) * 0.16;
+        const bandT = 0.5 + 0.5 * Math.sin((v + warp) * Math.PI * 7 + seed % 5);
+        const bandIdx = Math.min(3.99, bandT * 4);
+        rgb = mixRgb(pal[Math.floor(bandIdx)], pal[Math.min(4, Math.floor(bandIdx) + 1)], bandIdx % 1);
+        const du = Math.min(Math.abs(u - 0.68), Math.abs(u - 0.68 + 1), Math.abs(u - 0.68 - 1));
+        const spot = Math.exp(-((du * 4.4) ** 2 + ((v - 0.62) * 7) ** 2));
+        rgb = mixRgb(rgb, pal[4], spot * 0.75);
+        const turb = field(u * 3 % 1, v, 4);
+        rgb = mixRgb(rgb, pal[1], Math.max(0, turb) * 0.35);
+        bump = 110 + bandT * 60;
+        glow = Math.max(0, field((u + 0.37) % 1, v, 5)) > 0.42 ? (field((u + 0.37) % 1, v, 5) - 0.42) * 3.2 : 0;
+      } else if (isWater) {
+        // Ocean first, then land where the field rises past the coast.
+        const n = field(u, v, 5);
+        const coast = 0.02;
+        if (n < coast) {
+          const depth = Math.min(1, (coast - n) * 3.2);
+          rgb = mixRgb(pal[2], pal[0], depth);
+          bump = 70 - depth * 40;
+        } else {
+          const rise = Math.min(1, (n - coast) * 3.4);
+          rgb = mixRgb(pal[2], pal[3], rise * 0.85);
+          if (rise > 0.62) rgb = mixRgb(rgb, pal[4], (rise - 0.62) * 1.6);
+          bump = 90 + rise * 110;
+        }
+        // Ice creeping in from the poles.
+        const ice = Math.max(0, lat - 0.78 - field(u, v, 3) * 0.1) * 6;
+        if (ice > 0) {
+          rgb = mixRgb(rgb, [240, 248, 255], Math.min(1, ice));
+          bump = Math.max(bump, 130);
+        }
+      } else {
+        // Rocky worlds: highland / lowland from the field, craters of
+        // colour where a second field spikes, dark maria in the lows.
+        const n = field(u, v, 5);
+        const t = Math.min(1, Math.max(0, n * 1.5 + 0.5));
+        const seg = Math.min(3.99, t * 4);
+        rgb = mixRgb(pal[Math.floor(seg)], pal[Math.min(4, Math.floor(seg) + 1)], seg % 1);
+        const maria = field((u + 0.53) % 1, v, 3);
+        if (maria < -0.18) rgb = mixRgb(rgb, pal[0], Math.min(0.7, (-maria - 0.18) * 2.4));
+        bump = 60 + t * 130;
+        if (planetClass.id === 'ember') {
+          // Lava cracks: the bright ridges of a ridged field glow.
+          const r = 1 - Math.abs(fbm2(detail, u * 9, v * 5, 3));
+          if (r > 0.9) glow = Math.min(1, (r - 0.9) * 9);
+        } else if (planetClass.id === 'relic') {
+          // Ley-lines: thin bright seams along a field contour.
+          const seam = Math.abs(field((u + 0.21) % 1, v, 4));
+          if (seam < 0.035) glow = 1 - seam / 0.035;
+        }
+      }
+      // Fine grain so nothing reads as flat vector fill.
+      const grain = fbm2(detail, u * 26, v * 14, 2) * 14;
+      mImg.data[idx] = Math.max(0, Math.min(255, rgb[0] + grain));
+      mImg.data[idx + 1] = Math.max(0, Math.min(255, rgb[1] + grain));
+      mImg.data[idx + 2] = Math.max(0, Math.min(255, rgb[2] + grain));
+      mImg.data[idx + 3] = 255;
+      const bv = Math.max(0, Math.min(255, bump + grain));
+      bImg.data[idx] = bv;
+      bImg.data[idx + 1] = bv;
+      bImg.data[idx + 2] = bv;
+      bImg.data[idx + 3] = 255;
+      if (gImg && glowColor) {
+        gImg.data[idx] = glowColor[0] * glow;
+        gImg.data[idx + 1] = glowColor[1] * glow;
+        gImg.data[idx + 2] = glowColor[2] * glow;
+      }
+    }
+  }
+  mctx.putImageData(mImg, 0, 0);
+  bctx.putImageData(bImg, 0, 0);
+  if (gctx) gctx.putImageData(gImg, 0, 0);
+
+  // Craters stamped over the rocky worlds: a dark bowl, a lit rim.
+  if (!isGiant && !isWater) {
+    const rng = mulberry32(seed * 17 + 3);
+    for (let i = 0; i < 26; i++) {
+      const x = rng() * width;
+      const y = height * 0.12 + rng() * height * 0.76;
+      const r = rngRange(rng, 1.5, 5.5);
+      mctx.fillStyle = 'rgba(0,0,0,0.28)';
+      mctx.beginPath();
+      mctx.arc(x, y, r, 0, Math.PI * 2);
+      mctx.fill();
+      mctx.fillStyle = 'rgba(255,255,255,0.16)';
+      mctx.beginPath();
+      mctx.arc(x - r * 0.35, y - r * 0.35, r * 0.55, 0, Math.PI * 2);
+      mctx.fill();
+    }
+  }
+  return { map: mapCanvas, bump: bumpCanvas, emissive: glowCanvas };
+}
+
+// A shared cloud skin per water class: white noise-field wisps with a
+// transparent alpha, wrapped on a slightly larger sphere than the world.
+export function paintCloudTexture(seed, width = 192) {
+  const height = width / 2;
+  const noise = makeNoise2D(seed * 104729 + 5);
+  const field = makeWrapField(noise, 4, 2.2);
   const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size / 2;
+  canvas.width = width;
+  canvas.height = height;
   const ctx = canvas.getContext('2d');
-  const rng = mulberry32(seed);
-  const pal = planetClass.palette;
+  const img = ctx.createImageData(width, height);
+  for (let y = 0; y < height; y++) {
+    const v = y / height;
+    for (let x = 0; x < width; x++) {
+      const u = x / width;
+      const idx = (y * width + x) * 4;
+      const n = field(u, v, 4) + fbm2(noise, u * 14, v * 8, 2) * 0.3;
+      const a = Math.max(0, Math.min(1, (n - 0.06) * 3.4));
+      img.data[idx] = 245;
+      img.data[idx + 1] = 249;
+      img.data[idx + 2] = 255;
+      img.data[idx + 3] = a * 215;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas;
+}
 
-  // Base: horizontal climate bands blended from the palette.
-  const bands = 9;
-  for (let b = 0; b < bands; b++) {
-    const t = b / (bands - 1);
-    const idx = Math.min(pal.length - 1, Math.floor(Math.abs(Math.sin(t * Math.PI * 1.2 + seed % 3)) * pal.length));
-    ctx.fillStyle = pal[idx];
-    ctx.fillRect(0, (canvas.height / bands) * b, size, canvas.height / bands + 1);
+// A ring skin: transparent except for icy bands across its height, with
+// grain along its length. flightScene remaps the ring geometry's UVs so
+// u runs around the ring and v runs across it.
+export function paintRingTexture(seed, width = 256, height = 64) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  const img = ctx.createImageData(width, height);
+  const rng = mulberry32(seed * 331 + 19);
+  const rowAlpha = new Float32Array(height);
+  for (let y = 0; y < height; y++) {
+    const t = y / height;
+    let a = 0.12 + 0.5 * Math.exp(-(((t - 0.3) / 0.13) ** 2)) + 0.65 * Math.exp(-(((t - 0.62) / 0.09) ** 2)) + 0.4 * Math.exp(-(((t - 0.85) / 0.06) ** 2));
+    if (t < 0.06 || t > 0.97) a *= 0.25;
+    rowAlpha[y] = Math.min(1, a) * (0.85 + rng() * 0.3);
   }
-  // Weather swirls and continents: soft ellipses in lighter tones.
-  for (let i = 0; i < 90; i++) {
-    const x = rng() * size;
-    const y = rng() * canvas.height;
-    const r = rngRange(rng, 4, 26);
-    ctx.fillStyle = pal[Math.floor(rng() * pal.length)];
-    ctx.globalAlpha = rngRange(rng, 0.05, 0.22);
-    ctx.beginPath();
-    ctx.ellipse(x, y, r * rngRange(rng, 1, 2.6), r, rng() * 3, 0, Math.PI * 2);
-    ctx.fill();
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const idx = (y * width + x) * 4;
+      const grain = 0.82 + 0.36 * Math.abs(Math.sin(x * 0.7 + y * 2.1 + seed));
+      const a = Math.max(0, Math.min(1, rowAlpha[y] * grain));
+      img.data[idx] = 205;
+      img.data[idx + 1] = 216;
+      img.data[idx + 2] = 236;
+      img.data[idx + 3] = a * 235;
+    }
   }
-  // Craters and dark patches.
-  ctx.globalAlpha = 1;
-  for (let i = 0; i < 42; i++) {
-    const x = rng() * size;
-    const y = rng() * canvas.height;
-    const r = rngRange(rng, 1.5, 6);
-    ctx.fillStyle = 'rgba(0,0,0,0.25)';
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.13)';
-    ctx.beginPath();
-    ctx.arc(x - r * 0.3, y - r * 0.3, r * 0.6, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  // Polar caps when the palette runs pale.
-  const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
-  grad.addColorStop(0, 'rgba(255,255,255,0.5)');
-  grad.addColorStop(0.14, 'rgba(255,255,255,0)');
-  grad.addColorStop(0.86, 'rgba(255,255,255,0)');
-  grad.addColorStop(1, 'rgba(255,255,255,0.4)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, size, canvas.height);
+  ctx.putImageData(img, 0, 0);
   return canvas;
 }
 

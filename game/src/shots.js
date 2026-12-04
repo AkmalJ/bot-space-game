@@ -55,8 +55,10 @@ export function stageShot(name, ctx) {
     state.elapsed = t;
     state.sol = Math.floor(t / WORLD.solSeconds) + 1;
     const pPos = planetPosition(storm, stormStar, t);
-    const from = { x: pPos.x - Math.sin(0.7) * 300, y: pPos.y + 38, z: pPos.z - Math.cos(0.7) * 300 };
+    const from = { x: pPos.x - Math.sin(0.7) * 185, y: pPos.y + 30, z: pPos.z - Math.cos(0.7) * 185 };
     aimShipAt(state, flight, from, pPos);
+    flight.camStyle = 'hero';
+    flight.thrusting = true;
     state.scanned.add(storm.id);
     state.lastDiscovery = null;
     ctx.fireScanAtShip(640);
@@ -78,6 +80,8 @@ export function stageShot(name, ctx) {
     const back = 300;
     const from = { x: pPos.x - Math.sin(0.8) * back, y: pPos.y + 46, z: pPos.z - Math.cos(0.8) * back };
     aimShipAt(state, flight, from, pPos);
+    flight.camStyle = 'hero';
+    flight.thrusting = true;
     state.nearestPlanetOverride = beaconPlanet.id;
     const two = CODEX_ENTRIES.find((e) => e.id === 'beacon-two');
     state.lastDiscovery = two;

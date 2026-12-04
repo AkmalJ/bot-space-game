@@ -6,7 +6,7 @@
 // geometry, not in a caption.
 
 import * as THREE from 'three';
-import { paintPlanetTexture, paintGlowSprite } from './planetTextures.js';
+import { paintPlanetTexture, paintCloudTexture, paintRingTexture, paintGlowSprite } from './planetTextures.js';
 import { planetClassById } from './planetClasses.js';
 import { buildShip } from './shipModel.js';
 import { mulberry32, rngRange } from './seededRandom.js';
@@ -40,7 +40,7 @@ export function buildFlightScene(sector) {
   const starLight = new THREE.PointLight(0xffe9bb, 2.6, 0, 0);
   starLight.position.set(0, 0, 0);
   scene.add(starLight);
-  scene.add(new THREE.AmbientLight(0x44557a, 1.15));
+  scene.add(new THREE.AmbientLight(0x44557a, 1.35));
   const glowTex = new THREE.CanvasTexture(paintGlowSprite('rgba(255,225,160,1)'));
   const starMesh = new THREE.Mesh(new THREE.SphereGeometry(46, 24, 18), new THREE.MeshBasicMaterial({ color: 0xffdf9e }));
   scene.add(starMesh);
@@ -90,26 +90,61 @@ export function buildFlightScene(sector) {
     scene.add(veil);
   }
 
-  // Planets: lit spheres, optional rings, name sprites, beacon pillars.
+  // Planets: per-pixel painted spheres with bump relief, an emissive
+  // layer where the class glows, cloud skins on the water classes, icy
+  // banded rings, name sprites and beacon pillars.
   const planetMeshes = new Map();
+  const cloudTexByClass = new Map();
+  const EMISSIVE_TINTS = { ember: 0xff5a1a, storm: 0x9a6aff, relic: 0x57e8ff };
   for (const planet of sector.planets) {
     const cls = planetClassById(planet.classId);
     const group = new THREE.Group();
-    const tex = new THREE.CanvasTexture(paintPlanetTexture(cls, planet.seed));
-    const mesh = new THREE.Mesh(
-      new THREE.SphereGeometry(planet.size, 28, 20),
-      new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9, metalness: 0.05 })
-    );
+    const skin = paintPlanetTexture(cls, planet.seed);
+    const mat = new THREE.MeshStandardMaterial({
+      map: new THREE.CanvasTexture(skin.map),
+      bumpMap: new THREE.CanvasTexture(skin.bump),
+      bumpScale: 0.9,
+      roughness: 0.92,
+      metalness: 0.05,
+    });
+    if (skin.emissive) {
+      mat.emissiveMap = new THREE.CanvasTexture(skin.emissive);
+      mat.emissive = new THREE.Color(EMISSIVE_TINTS[planet.classId] || 0xffffff);
+      mat.emissiveIntensity = 1.35;
+    }
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(planet.size, 36, 24), mat);
     group.add(mesh);
+    // Cloud layer on the water classes, shared skin per class.
+    if (['ocean', 'verdant', 'garden'].includes(planet.classId)) {
+      if (!cloudTexByClass.has(planet.classId)) {
+        cloudTexByClass.set(planet.classId, new THREE.CanvasTexture(paintCloudTexture(planet.seed)));
+      }
+      const clouds = new THREE.Mesh(
+        new THREE.SphereGeometry(planet.size * 1.035, 28, 18),
+        new THREE.MeshStandardMaterial({ map: cloudTexByClass.get(planet.classId), transparent: true, opacity: 0.9, depthWrite: false, roughness: 1 })
+      );
+      clouds.rotation.y = planet.seed % 6;
+      group.add(clouds);
+    }
     // Atmosphere rim.
     const atmo = new THREE.Mesh(
-      new THREE.SphereGeometry(planet.size * 1.12, 24, 16),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(cls.atmosphere), transparent: true, opacity: 0.13, side: THREE.BackSide })
+      new THREE.SphereGeometry(planet.size * 1.14, 24, 16),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(cls.atmosphere), transparent: true, opacity: 0.16, side: THREE.BackSide })
     );
     group.add(atmo);
     if (planet.hasRings) {
-      const ringGeo = new THREE.RingGeometry(planet.size * 1.5, planet.size * 2.3, 48);
-      const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xcfd8ea, transparent: true, opacity: 0.4, side: THREE.DoubleSide }));
+      const ringGeo = new THREE.RingGeometry(planet.size * 1.45, planet.size * 2.35, 64, 1);
+      // Remap the ring's UVs: u around the ring, v across it, so the
+      // painted band profile reads as concentric icy bands.
+      const rp = ringGeo.attributes.position;
+      const ruv = ringGeo.attributes.uv;
+      for (let i = 0; i < rp.count; i++) {
+        const vx = rp.getX(i);
+        const vy = rp.getY(i);
+        const len = Math.hypot(vx, vy);
+        ruv.setXY(i, (Math.atan2(vy, vx) + Math.PI) / (Math.PI * 2), (len - planet.size * 1.45) / (planet.size * 0.9));
+      }
+      const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(paintRingTexture(planet.seed)), transparent: true, side: THREE.DoubleSide, depthWrite: false }));
       ring.rotation.x = Math.PI / 2.4;
       group.add(ring);
     }
@@ -173,7 +208,7 @@ export function buildFlightScene(sector) {
   const ship = buildShip();
   // A soft lamp on the ship itself, so the hero of every flight frame is
   // lit even when its back is to the heart-star.
-  const shipLamp = new THREE.PointLight(0xbfd8ff, 1.5, 120, 0);
+  const shipLamp = new THREE.PointLight(0xbfd8ff, 2.4, 170, 0);
   shipLamp.position.set(0, 6, 4);
   ship.add(shipLamp);
   scene.add(ship);

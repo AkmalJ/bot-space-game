@@ -62,13 +62,17 @@ export function poseShipAndCamera(ship, camera, flight, elapsed) {
   ship.rotation.z = bankTarget;
   const forward = new THREE.Vector3(-Math.sin(flight.heading), 0, -Math.cos(flight.heading));
   const right = new THREE.Vector3(-forward.z, 0, forward.x);
+  // Staged hero frames (flight.camStyle === 'hero') pull the camera
+  // closer, wider and higher, so the ship reads in three-quarter view —
+  // hull, ring, sails and nose in one silhouette — instead of dead astern.
+  const hero = flight.camStyle === 'hero';
   const camPos = flight.position.clone()
-    .addScaledVector(forward, -40)
-    .addScaledVector(right, 9)
-    .add(new THREE.Vector3(0, 11, 0))
+    .addScaledVector(forward, hero ? -33 : -40)
+    .addScaledVector(right, hero ? 22 : 9)
+    .add(new THREE.Vector3(0, hero ? 16 : 11, 0))
     .addScaledVector(flight.velocity, -0.05);
   camera.position.lerp(camPos, 0.16);
-  const lookAt = flight.position.clone().addScaledVector(forward, 60).addScaledVector(right, -4).add(new THREE.Vector3(0, 5, 0));
+  const lookAt = flight.position.clone().addScaledVector(forward, hero ? 42 : 60).addScaledVector(right, hero ? -10 : -4).add(new THREE.Vector3(0, hero ? 4 : 5, 0));
   camera.lookAt(lookAt);
   const flames = ship.userData.engines || [];
   for (const f of flames) f.visible = flight.thrusting;
