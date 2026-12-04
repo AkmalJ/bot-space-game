@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { mulberry32, rngRange, makeNoise2D, fbm2 } from './seededRandom.js';
 import { buildRover } from './shipModel.js';
 import { makeTextSprite } from './flightScene.js';
-import { paintPlanetTexture } from './planetTextures.js';
+import { paintPlanetTexture, paintGlowSprite } from './planetTextures.js';
 import { planetClassById } from './planetClasses.js';
 
 // The ground skin: the class palette run through the same Perlin field
@@ -42,7 +42,13 @@ function paintGroundTexture(palette, seed) {
         : cMid.map((c, i) => c + (cLight[i] - c) * (t - 0.5) * 2);
       const patch = fbm2(noise, (x / size) * 3 + 9, (y / size) * 3 + 4, 3);
       if (patch > 0.3) rgb = rgb.map((c, i) => c + (cPale[i] - c) * Math.min(0.5, (patch - 0.3) * 1.4));
-      const grain = fbm2(noise, (x / size) * 40, (y / size) * 40, 2) * 16;
+      const grain = fbm2(noise, (x / size) * 40, (y / size) * 40, 2) * 30;
+      // Pebble speckle: a hard high-frequency field that throws single
+      // dark and light stones across the dirt, so the ground has grain
+      // at the rover's own scale, not just weather at the map's scale.
+      const speck = fbm2(noise, (x / size) * 90 + 31, (y / size) * 90 + 7, 1);
+      if (speck > 0.34) rgb = rgb.map((c) => c * 0.72);
+      else if (speck < -0.34) rgb = rgb.map((c) => Math.min(255, c * 1.3));
       img.data[idx] = Math.max(0, Math.min(255, rgb[0] + grain));
       img.data[idx + 1] = Math.max(0, Math.min(255, rgb[1] + grain));
       img.data[idx + 2] = Math.max(0, Math.min(255, rgb[2] + grain));
@@ -218,10 +224,12 @@ function buildSiteStructure(kind, palette) {
 }
 
 // The sky dome skin: a vertical gradient — deep zenith, the class
-// colour at the shoulders, and a horizon glow in the air's own tint.
-function paintSkyTexture(palette, atmosphere, inUmbra) {
+// colour at the shoulders, and a horizon glow in the air's own tint —
+// with star speckle up high and two soft nebula smudges at the horizon,
+// so the surface sky has weather in it too.
+function paintSkyTexture(palette, atmosphere, inUmbra, seed = 7) {
   const canvas = document.createElement('canvas');
-  canvas.width = 32;
+  canvas.width = 512;
   canvas.height = 256;
   const ctx = canvas.getContext('2d');
   const grad = ctx.createLinearGradient(0, 0, 0, 256);
@@ -231,8 +239,51 @@ function paintSkyTexture(palette, atmosphere, inUmbra) {
   grad.addColorStop(0.78, inUmbra ? '#131c30' : palette[1]);
   grad.addColorStop(1, inUmbra ? '#0a0f1e' : palette[0]);
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 32, 256);
+  ctx.fillRect(0, 0, 512, 256);
+  const rng = mulberry32(seed * 331 + 5);
+  // Nebula smudges low in the sky, in the air's own colour.
+  for (const [nx, nw] of [[110, 190], [390, 150]]) {
+    const neb = ctx.createRadialGradient(nx, 168, 4, nx, 168, nw);
+    neb.addColorStop(0, atmosphere + '55');
+    neb.addColorStop(1, atmosphere + '00');
+    ctx.fillStyle = neb;
+    ctx.fillRect(0, 0, 512, 256);
+  }
+  // Star speckle, denser and brighter toward the zenith.
+  for (let i = 0; i < 700; i++) {
+    const x = rng() * 512;
+    const y = Math.pow(rng(), 1.6) * 150;
+    const a = (1 - y / 170) * (inUmbra ? 0.95 : 0.5) * (0.35 + rng() * 0.65);
+    ctx.fillStyle = `rgba(230,240,255,${a.toFixed(2)})`;
+    const s = rng() < 0.06 ? 2 : 1;
+    ctx.fillRect(x, y, s, s);
+  }
   const tex = new THREE.CanvasTexture(canvas);
+  return tex;
+}
+
+// Mesa strata: horizontal rock bands, so the horizon silhouettes read
+// as layered stone, not cardboard cut-outs.
+function paintStrataTexture(palette, seed) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  const rng = mulberry32(seed * 719 + 13);
+  const bands = [palette[0], palette[1], palette[0], palette[2], palette[1], palette[0]];
+  let y = 0;
+  for (let i = 0; i < bands.length; i++) {
+    const h = 14 + rng() * 16;
+    ctx.fillStyle = bands[i];
+    ctx.fillRect(0, y, 128, h + 2);
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    ctx.fillRect(0, y + h - 2, 128, 2);
+    y += h;
+  }
+  ctx.fillStyle = palette[0];
+  ctx.fillRect(0, y, 128, 128 - y);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   return tex;
 }
 
@@ -240,11 +291,11 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
   const scene = new THREE.Scene();
   const pal = planetClass.palette;
   scene.background = new THREE.Color(inUmbra ? '#070a16' : pal[0]);
-  scene.fog = new THREE.Fog(new THREE.Color(inUmbra ? '#070a16' : pal[0]), 60, 420);
+  scene.fog = new THREE.Fog(new THREE.Color(inUmbra ? '#070a16' : pal[0]), 85, 430);
   // A gradient sky dome overhead, so the horizon has air in it.
   const skyDome = new THREE.Mesh(
     new THREE.SphereGeometry(880, 24, 14),
-    new THREE.MeshBasicMaterial({ map: paintSkyTexture(pal, planetClass.atmosphere, inUmbra), side: THREE.BackSide, fog: false, depthWrite: false })
+    new THREE.MeshBasicMaterial({ map: paintSkyTexture(pal, planetClass.atmosphere, inUmbra, planet.seed), side: THREE.BackSide, fog: false, depthWrite: false })
   );
   scene.add(skyDome);
 
@@ -288,11 +339,11 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
   const groundMat = new THREE.MeshStandardMaterial({
     map: groundTex,
     bumpMap: groundTex,
-    bumpScale: 2.6,
+    bumpScale: 4.2,
     vertexColors: true,
     roughness: 1,
   });
-  if (inUmbra) groundMat.color = new THREE.Color(0x93a5c4);
+  if (inUmbra) groundMat.color = new THREE.Color(0xa9bcd8);
   const ground = new THREE.Mesh(groundGeo, groundMat);
   ground.rotation.x = -Math.PI / 2;
   scene.add(ground);
@@ -304,7 +355,7 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
     const rock = new THREE.Mesh(rockGeos[i % 3], rockMats[i % 3]);
     const a = rng() * Math.PI * 2;
     const r = rngRange(rng, 28, 330);
-    const s = rngRange(rng, 0.4, 2.6);
+    const s = rngRange(rng, 0.7, 3.8);
     const rx = Math.cos(a) * r;
     const rz = Math.sin(a) * r;
     rock.position.set(rx, groundLiftAt(rx, rz) + 0.3, rz);
@@ -312,25 +363,52 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
     rock.scale.set(s, s * rngRange(rng, 0.6, 1), s);
     scene.add(rock);
   }
+  // Landmark boulders: a handful of house-sized rocks the eye can steer
+  // by, so the mid-ground has anchors between the rover and the horizon.
+  for (let i = 0; i < 6; i++) {
+    const boulder = new THREE.Mesh(rockGeos[i % 3], rockMats[(i + 1) % 3]);
+    const a = rng() * Math.PI * 2;
+    const r = rngRange(rng, 45, 150);
+    const s = rngRange(rng, 5, 8.5);
+    const bx = Math.cos(a) * r;
+    const bz = Math.sin(a) * r;
+    boulder.position.set(bx, groundLiftAt(bx, bz) + s * 0.25, bz);
+    boulder.rotation.set(rng() * 3, rng() * 3, rng() * 3);
+    boulder.scale.set(s, s * 0.75, s);
+    scene.add(boulder);
+  }
+  // Glow crystals grow in clusters now, each cluster haloed — in the
+  // dark they are the surface's streetlights, points to navigate by.
   const crystalMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(pal[3]), emissive: new THREE.Color(pal[3]), emissiveIntensity: inUmbra ? 1.5 : 0.55, roughness: 0.25 });
   const crystalGeo = new THREE.OctahedronGeometry(1);
-  for (let i = 0; i < 30; i++) {
-    const crystal = new THREE.Mesh(crystalGeo, crystalMat);
+  const haloTex = new THREE.CanvasTexture(paintGlowSprite('rgba(160,225,255,1)'));
+  for (let c = 0; c < 12; c++) {
     const a = rng() * Math.PI * 2;
-    const r = rngRange(rng, 16, 170);
-    const s = rngRange(rng, 0.5, 2.1);
+    const r = rngRange(rng, 20, 170);
     const cx = Math.cos(a) * r;
     const cz = Math.sin(a) * r;
-    crystal.position.set(cx, groundLiftAt(cx, cz) + s * 0.7, cz);
-    crystal.scale.set(s * 0.5, s * 1.5, s * 0.5);
-    crystal.rotation.y = rng() * 3;
-    scene.add(crystal);
+    for (let k = 0; k < 3; k++) {
+      const crystal = new THREE.Mesh(crystalGeo, crystalMat);
+      const s = rngRange(rng, 0.6, 2.3);
+      const jx = cx + rngRange(rng, -3.5, 3.5);
+      const jz = cz + rngRange(rng, -3.5, 3.5);
+      crystal.position.set(jx, groundLiftAt(jx, jz) + s * 0.7, jz);
+      crystal.scale.set(s * 0.5, s * 1.5, s * 0.5);
+      crystal.rotation.y = rng() * 3;
+      scene.add(crystal);
+    }
+    if (inUmbra) {
+      const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, transparent: true, opacity: 0.3, depthWrite: false }));
+      halo.position.set(cx, groundLiftAt(cx, cz) + 2.4, cz);
+      halo.scale.set(13, 13, 1);
+      scene.add(halo);
+    }
   }
   // Mesas on the horizon: flat-topped silhouettes that give the surface
   // a skyline instead of a fog wall.
-  const mesaMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(inUmbra ? pal[0] : pal[1]), roughness: 1 });
-  for (let i = 0; i < 7; i++) {
-    const a = (i / 7) * Math.PI * 2 + rngRange(rng, -0.3, 0.3);
+  const mesaMat = new THREE.MeshStandardMaterial({ map: paintStrataTexture(pal, planet.seed), roughness: 1 });
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * Math.PI * 2 + rngRange(rng, -0.3, 0.3);
     const r = rngRange(rng, 250, 335);
     const h = rngRange(rng, 20, 44);
     const mesa = new THREE.Mesh(new THREE.CylinderGeometry(rngRange(rng, 16, 30), rngRange(rng, 30, 48), h, 7), mesaMat);
@@ -379,7 +457,7 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
     disc.position.set(178, 124, -262);
     scene.add(disc);
   }
-  const light = new THREE.DirectionalLight(inUmbra ? 0x7a96cc : 0xffe9bb, inUmbra ? 1.1 : 1.6);
+  const light = new THREE.DirectionalLight(inUmbra ? 0x7a96cc : 0xffe9bb, inUmbra ? 1.3 : 1.6);
   light.position.set(120, 160, -80);
   scene.add(light);
   scene.add(new THREE.AmbientLight(inUmbra ? 0x46587e : 0x66707f, inUmbra ? 1.3 : 0.9));
@@ -426,6 +504,54 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
       shard.rotation.set(rng() * 3, rng() * 3, rng() * 3);
       shard.scale.set(s, s * 0.7, s);
       scene.add(shard);
+    }
+  }
+
+  // The Processional Way: from the landing apron to the beacon shrine,
+  // a double row of broken pillars with lamp stones between them — the
+  // route the rover drives, drawn on the land itself. In the dark the
+  // lamps make a dotted line of light that leads the eye (and the
+  // player) straight to the objective.
+  const beaconEntry = siteObjects.find((o) => o.site.name.includes('beacon plinth'));
+  if (beaconEntry) {
+    // The way runs from the rover's touchdown point (0, 16) — where
+    // every landing begins — not from the map's origin, so the lit
+    // route is the road the player actually drives.
+    const target = beaconEntry.holder.position;
+    const wayLen = Math.hypot(target.x - 0, target.z - 16);
+    const wdir = { x: (target.x - 0) / wayLen, z: (target.z - 16) / wayLen };
+    const wperp = { x: -wdir.z, z: wdir.x };
+    const wayStone = new THREE.MeshStandardMaterial({ color: new THREE.Color(pal[2]).lerp(new THREE.Color(pal[3]), 0.25), roughness: 0.95 });
+    const wayGlow = new THREE.MeshBasicMaterial({ color: 0x8ef7ff });
+    const pillarGeo = new THREE.CylinderGeometry(0.8, 1.2, 1, 8);
+    const steps = Math.floor((wayLen - 22) / 9.5);
+    for (let s = 0; s <= steps; s++) {
+      const d = 9 + s * 9.5;
+      if (d > wayLen - 13) break;
+      const cxp = wdir.x * d;
+      const czp = 16 + wdir.z * d;
+      for (const sideSign of [-1, 1]) {
+        const px = cxp + wperp.x * 7.5 * sideSign;
+        const pz = czp + wperp.z * 7.5 * sideSign;
+        const broken = rng() < 0.22;
+        const h = rngRange(rng, 5, 8.5) * (broken ? 0.45 : 1);
+        const pillar = new THREE.Mesh(pillarGeo, wayStone);
+        pillar.scale.y = h;
+        pillar.position.set(px, groundLiftAt(px, pz) + h / 2, pz);
+        if (broken) pillar.rotation.z = 0.3 * sideSign;
+        scene.add(pillar);
+        // A lamp on every standing pillar's head: two dotted lines of
+        // light running the length of the way.
+        if (!broken) {
+          const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.52, 8, 8), wayGlow);
+          lamp.position.set(px, groundLiftAt(px, pz) + h + 0.6, pz);
+          scene.add(lamp);
+        }
+      }
+      // A rune stone flat in the path's centre, glowing up.
+      const rune = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.3, 8), wayGlow);
+      rune.position.set(cxp, groundLiftAt(cxp, czp) + 0.2, czp);
+      scene.add(rune);
     }
   }
 

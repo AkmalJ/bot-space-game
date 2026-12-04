@@ -426,8 +426,10 @@ function frame(now) {
     state.resources.oxygen -= dt * (state.surfaceInUmbra ? 0.02 : 0.045);
     clampResources(state.resources);
     if (input.wasPressed('land')) takeOff();
-    // Surface camera: a low chase that keeps the rover and its light centred.
-    const camBack = new THREE.Vector3(Math.sin(roverHeading) * 26, 13, Math.cos(roverHeading) * 26);
+    // Surface camera: a low three-quarter chase — off the rover's rear
+    // quarter, not dead astern — so the wedge hull, wheels and lamp all
+    // read in profile while its light stays centred.
+    const camBack = new THREE.Vector3(Math.sin(roverHeading) * 23 + Math.cos(roverHeading) * 8, 10.5, Math.cos(roverHeading) * 23 - Math.sin(roverHeading) * 8);
     surfaceCamera.position.lerp(rover.position.clone().add(camBack), 0.12);
     surfaceCamera.lookAt(rover.position.x, 3, rover.position.z);
   }
