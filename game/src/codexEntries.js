@@ -62,6 +62,7 @@ export const CODEX_ENTRIES = [
   { id: 'garden-lanterns', title: 'The Garden Lanterns', text: 'Lanterns that light when a stranger lands, to be polite.', effect: 'All landings show a light beacon.' },
   { id: 'relic-door-note', title: 'The Door Note', text: 'On Beacon III, in fresh chalk: “knock first.”', effect: 'The ending choice is yours to make.' },
   { id: 'umbra-atlas', title: 'The Umbra Atlas', text: 'Your own charts, bound: every dark place you have been.', effect: 'Chart shows your full track, always.' },
+  { id: 'the-hundredth-light', title: 'The Hundredth Light', text: 'One hundred worlds scanned. The sector stops being a map and starts being a memory.', effect: 'Scan answers arrive with the next world already named.' },
   { id: 'last-light', title: 'Last Light', text: 'The final harvest, taken with thanks, in open light.', effect: 'The voyage home is charted and safe.' },
   { id: 'the-long-verge', title: 'The Long Verge', text: 'You came to the edge of the light and mapped what was past it.', effect: 'Codex complete. The sector remembers you.' },
 ];
