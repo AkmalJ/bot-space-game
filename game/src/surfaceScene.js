@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { mulberry32, rngRange, makeNoise2D, fbm2 } from './seededRandom.js';
 import { buildRover } from './shipModel.js';
 import { makeTextSprite } from './flightScene.js';
-import { paintPlanetTexture, paintGlowSprite, paintStarTexture } from './planetTextures.js';
+import { paintPlanetTexture, paintGlowSprite, paintStarTexture, paintCloudTexture } from './planetTextures.js';
 import { planetClassById } from './planetClasses.js';
 
 // The ground skin: the class palette run through the same Perlin field
@@ -437,21 +437,52 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
     starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
     scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xcfe0ff, size: 2.2, sizeAttenuation: true, fog: false })));
   }
-  // A sister world hanging in this sky, wearing its own painted skin —
-  // lit by the scene's real lights, so it has a terminator and a dark
-  // side like a world, not a sticker.
-  const skyClasses = ['garden', 'ocean', 'desert', 'frozen'];
+  // A sister world looming low in this sky — big, close to the horizon,
+  // wearing a high-contrast skin, a cloud deck and an atmosphere rim,
+  // lit by the scene's real lights. A small smooth ball reads as a toy;
+  // a world that fills the sky and wears weather reads as a planet.
+  const skyClasses = ['ocean', 'garden', 'storm'];
   const skyClass = planetClassById(skyClasses[planet.seed % skyClasses.length]);
-  const skySkin = paintPlanetTexture(skyClass, planet.seed + 41);
+  const skySkin = paintPlanetTexture(skyClass, planet.seed + 41, 512);
   const skyPlanet = new THREE.Mesh(
-    new THREE.SphereGeometry(38, 28, 20),
-    new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(skySkin.map), roughness: 0.9, metalness: 0, fog: false, emissive: 0x5a657c, emissiveMap: new THREE.CanvasTexture(skySkin.map), emissiveIntensity: 0.38 })
+    new THREE.SphereGeometry(62, 36, 24),
+    new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(skySkin.map), roughness: 0.85, metalness: 0, fog: false })
   );
-  skyPlanet.position.set(-260, 40, -560);
+  skyPlanet.position.set(-235, 36, -475);
+  skyPlanet.rotation.set(0, 2.1, 0.16);
   scene.add(skyPlanet);
-  const skyHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(paintGlowSprite('rgba(150,190,255,1)')), transparent: true, opacity: 0.15, depthWrite: false, fog: false }));
+  // Sky-shine: the scene's one directional light rakes past this world
+  // and leaves the face we see in its own night. A soft cool fill from
+  // the landing side stands in for the sky's ambient bounce, so the
+  // face carries continents and weather instead of a black disc.
+  const skyShine = new THREE.PointLight(0xaec6ea, 1.5, 900, 0);
+  skyShine.position.set(-30, 110, -110);
+  scene.add(skyShine);
+  const skyClouds = new THREE.Mesh(
+    new THREE.SphereGeometry(62 * 1.025, 36, 24),
+    new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(paintCloudTexture(planet.seed + 99)), transparent: true, opacity: 0.85, depthWrite: false, roughness: 1, fog: false })
+  );
+  skyClouds.position.copy(skyPlanet.position);
+  skyClouds.rotation.y = 2.7;
+  scene.add(skyClouds);
+  // The atmosphere rim: a fresnel shell that burns at the limb.
+  const skyRim = new THREE.Mesh(
+    new THREE.SphereGeometry(62 * 1.09, 36, 24),
+    new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: new THREE.Color(skyClass.atmosphere) } },
+      vertexShader: 'varying vec3 vN; void main(){ vN = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'uniform vec3 uColor; varying vec3 vN; void main(){ float i = pow(0.68 - dot(vN, vec3(0.0, 0.0, 1.0)), 3.0); gl_FragColor = vec4(uColor, 1.0) * i * 1.5; }',
+      side: THREE.BackSide,
+      blending: THREE.AdditiveBlending,
+      transparent: true,
+      depthWrite: false,
+    })
+  );
+  skyRim.position.copy(skyPlanet.position);
+  scene.add(skyRim);
+  const skyHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(paintGlowSprite('rgba(150,190,255,1)')), transparent: true, opacity: 0.12, depthWrite: false, fog: false }));
   skyHalo.position.copy(skyPlanet.position);
-  skyHalo.scale.set(110, 110, 1);
+  skyHalo.scale.set(210, 210, 1);
   scene.add(skyHalo);
 
   // Sky furniture: the parent star — a granulated fireball with a real
