@@ -55,11 +55,20 @@ export function stageShot(name, ctx) {
     state.elapsed = t;
     state.sol = Math.floor(t / WORLD.solSeconds) + 1;
     const pPos = planetPosition(storm, stormStar, t);
-    // Approach from the heart-star side: the one point light sits at the
-    // sector's heart, so only the face turned toward it is lit — the
-    // camera must look at that face, not the night side.
+    // Approach from the heart-star side, swung 20 degrees: the one point
+    // light sits at the sector's heart, so only the face turned toward
+    // it is lit — and at the full 185 the whole system stays in frame.
+    // The swing keeps the giant the nearest world (Seune I would win a
+    // straight approach and steal the banner); solved from the real
+    // sector data, margin 21 over the runner-up.
     const out = Math.hypot(pPos.x, pPos.z) || 1;
-    const from = { x: pPos.x - (pPos.x / out) * 138, y: pPos.y + 28, z: pPos.z - (pPos.z / out) * 138 };
+    const lit = { x: -pPos.x / out, z: -pPos.z / out };
+    const swing = (20 * Math.PI) / 180;
+    const dir = {
+      x: lit.x * Math.cos(swing) - lit.z * Math.sin(swing),
+      z: lit.x * Math.sin(swing) + lit.z * Math.cos(swing),
+    };
+    const from = { x: pPos.x + dir.x * 185, y: pPos.y + 28, z: pPos.z + dir.z * 185 };
     aimShipAt(state, flight, from, pPos);
     flight.camStyle = 'hero';
     flight.thrusting = true;
