@@ -56,53 +56,118 @@ function paintGroundTexture(palette, seed) {
   return tex;
 }
 
+// A glyph skin for the beacon monolith: rows of carved marks that glow
+// cyan in the dark — writing, not decoration.
+function paintGlyphTexture(seedText) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, 128, 256);
+  const rng = mulberry32(seedText.length * 977 + 31);
+  ctx.strokeStyle = '#8ef7ff';
+  ctx.fillStyle = '#8ef7ff';
+  ctx.lineWidth = 3;
+  for (let row = 0; row < 8; row++) {
+    const y = 22 + row * 29;
+    let x = 14;
+    while (x < 100) {
+      const w = 8 + rng() * 16;
+      const kind = Math.floor(rng() * 3);
+      if (kind === 0) ctx.fillRect(x, y - 6, w, 4);
+      else if (kind === 1) {
+        ctx.beginPath();
+        ctx.arc(x + 5, y - 4, 4.5, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + w * 0.5, y - 12);
+        ctx.lineTo(x + w, y);
+        ctx.stroke();
+      }
+      x += w + 9;
+    }
+  }
+  return canvas;
+}
+
 function buildSiteStructure(kind, palette) {
   const group = new THREE.Group();
-  const stone = new THREE.MeshStandardMaterial({ color: new THREE.Color(palette[1]), roughness: 0.95 });
+  const stone = new THREE.MeshStandardMaterial({ color: new THREE.Color(palette[1]).lerp(new THREE.Color(palette[3]), 0.28), roughness: 0.95 });
+  const darkStone = new THREE.MeshStandardMaterial({ color: new THREE.Color(palette[0]), roughness: 0.9 });
   const glow = new THREE.MeshBasicMaterial({ color: 0x8ef7ff });
+  // Every site stands on a paved plaza disc, so it reads as built ground
+  // the rover has driven onto, not furniture dropped on dirt.
+  const plaza = new THREE.Mesh(new THREE.CylinderGeometry(kind.includes('beacon plinth') ? 16 : 12, kind.includes('beacon plinth') ? 17 : 13, 0.5, 28), darkStone);
+  plaza.position.y = 0.25;
+  group.add(plaza);
   if (kind.includes('beacon plinth')) {
-    // The plinth: a stepped stone base, a floating beacon core, and a
-    // pillar of light — the objective of the whole voyage, unmistakable.
-    for (let i = 0; i < 3; i++) {
-      const step = new THREE.Mesh(new THREE.BoxGeometry(12 - i * 3, 1.6, 12 - i * 3), stone);
-      step.position.y = 0.8 + i * 1.6;
-      group.add(step);
-    }
+    // The beacon shrine: a round stepped dais, a glyph-carved monolith
+    // at its heart, the beacon core floating above it, a pillar of
+    // light, and four corner obelisks with gold caps — symmetrical,
+    // monumental, unmistakably the objective of the whole voyage.
+    const dais1 = new THREE.Mesh(new THREE.CylinderGeometry(10.5, 11.5, 1.1, 28), stone);
+    dais1.position.y = 1.0;
+    group.add(dais1);
+    const dais2 = new THREE.Mesh(new THREE.CylinderGeometry(7, 8, 1.1, 28), stone);
+    dais2.position.y = 2.1;
+    group.add(dais2);
+    const dais3 = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 5.2, 1.1, 28), stone);
+    dais3.position.y = 3.2;
+    group.add(dais3);
+    const glyphTex = new THREE.CanvasTexture(paintGlyphTexture(kind));
+    const monolith = new THREE.Mesh(
+      new THREE.BoxGeometry(2.4, 8.6, 0.9),
+      new THREE.MeshStandardMaterial({ color: 0x141a26, roughness: 0.6, emissive: 0xffffff, emissiveMap: glyphTex, emissiveIntensity: 1.6 })
+    );
+    monolith.position.y = 3.7 + 4.3;
+    group.add(monolith);
     const core = new THREE.Mesh(new THREE.OctahedronGeometry(2.6), glow);
-    core.position.y = 9;
+    core.position.y = 13.6;
     group.add(core);
     const pillar = new THREE.Mesh(
       new THREE.CylinderGeometry(1.1, 2.2, 60, 8, 1, true),
       new THREE.MeshBasicMaterial({ color: 0x7ae8ff, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false })
     );
-    pillar.position.y = 34;
+    pillar.position.y = 38;
     group.add(pillar);
-    // A ring of standing stones around the plinth, each one leaning a
-    // little under its age, with a gold cap catching the dark.
-    for (let i = 0; i < 7; i++) {
-      const a = (i / 7) * Math.PI * 2 + 0.4;
-      const h = 4.6 + (i % 3) * 1.1;
-      const stoneSlab = new THREE.Mesh(new THREE.BoxGeometry(1.5, h, 0.8), stone);
-      stoneSlab.position.set(Math.cos(a) * 11.5, h / 2, Math.sin(a) * 11.5);
-      stoneSlab.rotation.y = -a;
-      stoneSlab.rotation.z = (i % 2 ? 1 : -1) * 0.05;
-      group.add(stoneSlab);
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.35, 0.9), new THREE.MeshStandardMaterial({ color: 0xf2c14e, metalness: 0.5, roughness: 0.4, emissive: 0x664d00, emissiveIntensity: 0.5 }));
-      cap.position.set(Math.cos(a) * 11.5, h + 0.2, Math.sin(a) * 11.5);
-      cap.rotation.y = -a;
+    for (const [ox, oz] of [[-8.6, -8.6], [8.6, -8.6], [-8.6, 8.6], [8.6, 8.6]]) {
+      const obelisk = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 1.0, 5.6, 4), stone);
+      obelisk.position.set(ox, 3.3, oz);
+      obelisk.rotation.y = Math.PI / 4;
+      group.add(obelisk);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.6, 0.8, 4), new THREE.MeshStandardMaterial({ color: 0xf2c14e, metalness: 0.5, roughness: 0.4, emissive: 0x664d00, emissiveIntensity: 0.6 }));
+      cap.position.set(ox, 6.5, oz);
+      cap.rotation.y = Math.PI / 4;
       group.add(cap);
     }
     return group;
   }
   if (kind.includes('tower') || kind.includes('temple') || kind.includes('gate') || kind.includes('observatory') || kind.includes('mast')) {
+    // Tapered obelisks with lit window slits — towers, not blocks. The
+    // third one is broken and leaning, because these places are ruins.
     for (let i = 0; i < 3; i++) {
       const h = rngRange(Math.random, 6, 15) || 10;
-      const tower = new THREE.Mesh(new THREE.BoxGeometry(3.4, h, 3.4), stone);
-      tower.position.set((i - 1) * 5.2, h / 2, (i % 2) * 2.5);
+      const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 2.3, h, 6), stone);
+      tower.position.set((i - 1) * 5.6, h / 2 + 0.4, (i % 2) * 2.5);
       tower.rotation.y = i * 0.4;
+      if (i === 2) {
+        tower.rotation.z = 0.16;
+        tower.position.y = h / 2 - 0.6;
+      }
       group.add(tower);
+      for (let wnd = 0; wnd < 3; wnd++) {
+        const slit = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.1, 0.12), glow);
+        const wy = 2.2 + wnd * (h / 3.4);
+        if (wy > h - 1) continue;
+        slit.position.set((i - 1) * 5.6 + Math.sin(i * 0.4) * (1.9 - wy * 0.07), wy + 0.4, (i % 2) * 2.5 + Math.cos(i * 0.4) * (1.9 - wy * 0.07));
+        slit.rotation.y = i * 0.4;
+        group.add(slit);
+      }
       const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.55, 8, 8), glow);
-      lamp.position.set((i - 1) * 5.2, h + 0.8, (i % 2) * 2.5);
+      lamp.position.set((i - 1) * 5.6, h + 1.1, (i % 2) * 2.5);
       group.add(lamp);
     }
     // A fallen column in the rubble, and its broken capital beside it.
@@ -174,6 +239,13 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
     posAttr.setZ(i, lift);
   }
   groundGeo.computeVertexNormals();
+  // The same lift the vertices got, callable per point (the plane's local
+  // y is the world's -z), so sites, rocks and crystals sit ON the land.
+  const groundLiftAt = (wx, wz) => {
+    const d = Math.hypot(wx, wz);
+    const apron = Math.min(1, Math.max(0, (d - 24) / 60));
+    return apron * (fbm2(groundNoise, wx * 0.016 + 7, -wz * 0.016 + 2, 3) * 13 + fbm2(groundNoise, wx * 0.09, -wz * 0.09, 2) * 1.4);
+  };
   const groundMat = new THREE.MeshStandardMaterial({
     map: paintGroundTexture(pal, planet.seed),
     roughness: 1,
@@ -191,7 +263,9 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
     const a = rng() * Math.PI * 2;
     const r = rngRange(rng, 28, 330);
     const s = rngRange(rng, 0.4, 2.6);
-    rock.position.set(Math.cos(a) * r, 0.4, Math.sin(a) * r);
+    const rx = Math.cos(a) * r;
+    const rz = Math.sin(a) * r;
+    rock.position.set(rx, groundLiftAt(rx, rz) + 0.3, rz);
     rock.rotation.set(rng() * 3, rng() * 3, rng() * 3);
     rock.scale.set(s, s * rngRange(rng, 0.6, 1), s);
     scene.add(rock);
@@ -203,7 +277,9 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
     const a = rng() * Math.PI * 2;
     const r = rngRange(rng, 16, 170);
     const s = rngRange(rng, 0.5, 2.1);
-    crystal.position.set(Math.cos(a) * r, s * 0.7, Math.sin(a) * r);
+    const cx = Math.cos(a) * r;
+    const cz = Math.sin(a) * r;
+    crystal.position.set(cx, groundLiftAt(cx, cz) + s * 0.7, cz);
     crystal.scale.set(s * 0.5, s * 1.5, s * 0.5);
     crystal.rotation.y = rng() * 3;
     scene.add(crystal);
@@ -216,7 +292,9 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
     const r = rngRange(rng, 250, 335);
     const h = rngRange(rng, 20, 44);
     const mesa = new THREE.Mesh(new THREE.CylinderGeometry(rngRange(rng, 16, 30), rngRange(rng, 30, 48), h, 7), mesaMat);
-    mesa.position.set(Math.cos(a) * r, h / 2 - 3, Math.sin(a) * r);
+    const mx = Math.cos(a) * r;
+    const mz = Math.sin(a) * r;
+    mesa.position.set(mx, groundLiftAt(mx, mz) * 0.6 + h / 2 - 3, mz);
     scene.add(mesa);
   }
   if (inUmbra) {
@@ -270,13 +348,18 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
     const a = (i / Math.max(1, planet.sites.length)) * Math.PI * 2 + 0.7;
     const r = 62 + (i % 3) * 30;
     const holder = new THREE.Group();
-    holder.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+    const hx = Math.cos(a) * r;
+    const hz = Math.sin(a) * r;
+    holder.position.set(hx, groundLiftAt(hx, hz) - 0.15, hz);
     holder.add(buildSiteStructure(site.name, pal));
+    // The beacon shrine is monumental; scaled down a touch so the whole
+    // monument — dais, monolith, core — fits a screenshot frame.
+    if (site.name.includes('beacon plinth')) holder.scale.setScalar(0.7);
     const label = makeTextSprite(site.found ? `${site.name} — FOUND` : site.name.toUpperCase(), { size: 38, color: site.found ? '#9fe8a8' : '#cfe8ff' });
     // Surface labels are read from tens of units away, not hundreds:
     // shrink the flight-scale sprite to ground scale.
     label.scale.multiplyScalar(0.16);
-    label.position.y = site.name.includes('beacon plinth') ? 13 : 12;
+    label.position.y = site.name.includes('beacon plinth') ? 17 : 13;
     holder.add(label);
     scene.add(holder);
     siteObjects.push({ site, holder });

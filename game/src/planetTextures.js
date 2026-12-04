@@ -34,7 +34,7 @@ function makeWrapField(noise, periodX, periodY) {
   };
 }
 
-export function paintPlanetTexture(planetClass, seed, width = 256) {
+export function paintPlanetTexture(planetClass, seed, width = 512) {
   const height = width / 2;
   const pal = planetClass.palette.map(hexRgb);
   const noise = makeNoise2D(seed * 7919 + 13);
@@ -77,17 +77,19 @@ export function paintPlanetTexture(planetClass, seed, width = 256) {
       let bump;
       let glow = 0;
       if (isGiant) {
-        // Storm bands: latitude bands warped by the field, plus a great
-        // oval spot drifting off the equator.
-        const warp = field(u, v, 3) * 0.16;
+        // Storm bands: latitude bands warped hard by the field so they
+        // churn instead of striping, plus a great warm oval spot.
+        const warp = field(u, v, 3) * 0.24;
         const bandT = 0.5 + 0.5 * Math.sin((v + warp) * Math.PI * 7 + seed % 5);
         const bandIdx = Math.min(3.99, bandT * 4);
         rgb = mixRgb(pal[Math.floor(bandIdx)], pal[Math.min(4, Math.floor(bandIdx) + 1)], bandIdx % 1);
         const du = Math.min(Math.abs(u - 0.68), Math.abs(u - 0.68 + 1), Math.abs(u - 0.68 - 1));
-        const spot = Math.exp(-((du * 4.4) ** 2 + ((v - 0.62) * 7) ** 2));
-        rgb = mixRgb(rgb, pal[4], spot * 0.75);
+        const spot = Math.exp(-((du * 3.4) ** 2 + ((v - 0.62) * 5.2) ** 2));
+        rgb = mixRgb(rgb, [255, 214, 150], spot * 0.8);
+        rgb = mixRgb(rgb, pal[4], spot * 0.35);
         const turb = field(u * 3 % 1, v, 4);
-        rgb = mixRgb(rgb, pal[1], Math.max(0, turb) * 0.35);
+        rgb = mixRgb(rgb, pal[1], Math.max(0, turb) * 0.4);
+        rgb = mixRgb(rgb, pal[0], Math.max(0, -turb) * 0.3);
         bump = 110 + bandT * 60;
         glow = Math.max(0, field((u + 0.37) % 1, v, 5)) > 0.42 ? (field((u + 0.37) % 1, v, 5) - 0.42) * 3.2 : 0;
       } else if (isWater) {

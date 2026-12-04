@@ -77,9 +77,12 @@ export function generateSector(seed) {
 
 export function planetPosition(planet, star, timeSeconds) {
   const a = planet.orbitAngle + timeSeconds * planet.orbitSpeed;
+  // Each world rides its own inclined orbit (tilt from its seed), so a
+  // system is a three-dimensional swarm, not a line of beads on a string.
+  const tilt = ((planet.seed % 200) / 200 - 0.5) * 0.38;
   return {
     x: star.x + Math.cos(a) * planet.orbitRadius,
     z: star.z + Math.sin(a) * planet.orbitRadius,
-    y: star.y + Math.sin(a * 2) * 12,
+    y: star.y + Math.sin(a) * planet.orbitRadius * tilt + Math.sin(a * 2) * 6,
   };
 }

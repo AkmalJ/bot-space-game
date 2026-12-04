@@ -100,19 +100,21 @@ export function buildFlightScene(sector) {
     const cls = planetClassById(planet.classId);
     const group = new THREE.Group();
     const skin = paintPlanetTexture(cls, planet.seed);
+    // Wet and icy worlds catch a sun glint; dry rock stays matte.
+    const ROUGHNESS = { ocean: 0.42, frozen: 0.55, garden: 0.68, verdant: 0.74, storm: 0.6 };
     const mat = new THREE.MeshStandardMaterial({
       map: new THREE.CanvasTexture(skin.map),
       bumpMap: new THREE.CanvasTexture(skin.bump),
       bumpScale: 0.9,
-      roughness: 0.92,
-      metalness: 0.05,
+      roughness: ROUGHNESS[planet.classId] ?? 0.92,
+      metalness: 0.08,
     });
     if (skin.emissive) {
       mat.emissiveMap = new THREE.CanvasTexture(skin.emissive);
       mat.emissive = new THREE.Color(EMISSIVE_TINTS[planet.classId] || 0xffffff);
       mat.emissiveIntensity = 1.35;
     }
-    const mesh = new THREE.Mesh(new THREE.SphereGeometry(planet.size, 36, 24), mat);
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(planet.size, 48, 32), mat);
     group.add(mesh);
     // Cloud layer on the water classes, shared skin per class.
     if (['ocean', 'verdant', 'garden'].includes(planet.classId)) {

@@ -13,6 +13,7 @@
 // job so the build reads in the source outline.
 
 import * as THREE from 'three';
+import { paintGlowSprite } from './planetTextures.js';
 
 // The hull skin: pale plating cut into panels, a gold cheatline, dark
 // vents and hazard stripes. Painted once, shared by hull and deck.
@@ -48,6 +49,14 @@ function paintHullSkin(base = '#ccd4e0', stripe = '#f2c14e') {
   // The gold cheatline and a dark vent band.
   ctx.fillStyle = stripe;
   ctx.fillRect(0, 108, 512, 16);
+  // Hull lettering: the ship's name and survey registry, painted on.
+  ctx.fillStyle = 'rgba(20,28,44,0.9)';
+  ctx.font = '700 30px system-ui, sans-serif';
+  ctx.fillText('KESTREL-VERGE', 26, 92);
+  ctx.font = '700 22px system-ui, sans-serif';
+  ctx.fillText('UV-1 · DEEP SURVEY', 300, 92);
+  ctx.font = '700 44px system-ui, sans-serif';
+  ctx.fillText('07', 452, 52);
   ctx.fillStyle = 'rgba(16,22,34,0.85)';
   ctx.fillRect(0, 190, 512, 26);
   for (let x = 8; x < 512; x += 26) ctx.fillRect(x, 196, 12, 14);
@@ -126,10 +135,29 @@ export function buildShip() {
   const tailRing = new THREE.Mesh(new THREE.TorusGeometry(1.62, 0.13, 8, 24), goldMat);
   tailRing.position.z = 4.82;
   ship.add(tailRing);
-  const noseCap = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.9, 10), goldMat);
+  const noseCap = new THREE.Mesh(new THREE.ConeGeometry(0.34, 1.7, 10), goldMat);
   noseCap.rotation.x = -Math.PI / 2;
-  noseCap.position.z = -5.25;
+  noseCap.position.z = -5.35;
   ship.add(noseCap);
+  // A gold spine blade running down the taper to the prow, and its
+  // ventral twin — the ship's livery, readable from any quarter.
+  const spineBlade = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.14, 3.0), goldMat);
+  spineBlade.position.set(0, 1.05, -2.7);
+  spineBlade.rotation.x = -0.38;
+  ship.add(spineBlade);
+  const keelBlade = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.14, 3.0), goldMat);
+  keelBlade.position.set(0, -1.05, -2.7);
+  keelBlade.rotation.x = 0.38;
+  ship.add(keelBlade);
+  // Sensor prow: a long spike ahead of the nose with a lit tip — the
+  // first thing that arrives anywhere the ship goes.
+  const prow = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.09, 2.4, 6), darkMat);
+  prow.rotation.x = Math.PI / 2;
+  prow.position.set(0, -0.15, -6.2);
+  ship.add(prow);
+  const prowTip = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), new THREE.MeshBasicMaterial({ color: 0x7ae8ff }));
+  prowTip.position.set(0, -0.15, -7.4);
+  ship.add(prowTip);
   // Glass canopy blister, set into the taper.
   const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.92, 18, 12), glassMat);
   canopy.position.set(0, 1.32, -1.6);
@@ -168,6 +196,19 @@ export function buildShip() {
   keel.position.set(0, -1.9, 1.2);
   keel.rotation.x = 0.18;
   ship.add(keel);
+  // Expedition pods: external tanks slung along the tail quarters, with
+  // gold end rings — cargo the ship wears outside its skin.
+  for (const side of [-1, 1]) {
+    const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 3.6, 14), hullMat);
+    pod.rotation.x = Math.PI / 2;
+    pod.position.set(side * 2.05, 0.62, 0.9);
+    ship.add(pod);
+    for (const pz of [-0.85, 2.65]) {
+      const capRing = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.08, 8, 18), goldMat);
+      capRing.position.set(side * 2.05, 0.62, pz);
+      ship.add(capRing);
+    }
+  }
 
   // Twin engine nacelles on the tail quarters: intake ring, body, bell,
   // and a glowing throat disc.
@@ -197,9 +238,17 @@ export function buildShip() {
   ship.add(mainBell);
 
   // Thrust flames, one per bell — flightPhysics toggles their visibility.
+  // Each flame is layered: a wide translucent plume around a bright core.
   const engineGlowMat = new THREE.MeshBasicMaterial({ color: 0x66ccff, transparent: true, opacity: 0.9 });
+  const plumeMat = new THREE.MeshBasicMaterial({ color: 0x2f7fe0, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false });
   const engines = [];
   for (const [x, y, z] of [[0, 0, 5.8], [-2.18, -0.5, 4.6], [2.18, -0.5, 4.6]]) {
+    const plume = new THREE.Mesh(new THREE.ConeGeometry(0.85, 5.2, 12), plumeMat);
+    plume.rotation.x = Math.PI / 2;
+    plume.position.set(x, y, z + 2.4);
+    plume.visible = false;
+    ship.add(plume);
+    engines.push(plume);
     const flame = new THREE.Mesh(new THREE.ConeGeometry(0.5, 3.4, 10), engineGlowMat);
     flame.rotation.x = Math.PI / 2;
     flame.position.set(x, y, z + 1.6);
@@ -253,6 +302,18 @@ export function buildShip() {
     sail.position.set(side * 5.6, 0.8, 3.3);
     sail.rotation.y = side * 0.22;
     sail.rotation.x = -0.38;
+    // Cross-spars laid over the membrane and lit tips, so the sail reads
+    // as a built structure, not a card.
+    for (const sy of [-0.98, 0.98]) {
+      const cross = new THREE.Mesh(new THREE.BoxGeometry(7.3, 0.1, 0.07), darkMat);
+      cross.position.set(0, sy, 0.1);
+      sail.add(cross);
+    }
+    for (const sx of [-3.55, 3.55]) {
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffd98a }));
+      tip.position.set(sx, 1.95, 0);
+      sail.add(tip);
+    }
     sailPivot.add(sail);
     const spar = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 7.6, 6), darkMat);
     spar.rotation.z = Math.PI / 2;
@@ -269,8 +330,9 @@ export function buildShip() {
   return ship;
 }
 
-// The rover: a six-wheel rocker-bogie machine with a panelled deck, a
-// camera mast, a dish and a sample arm — a vehicle, not a box on discs.
+// The rover: a six-wheel rocker-bogie machine whose body is an extruded,
+// bevelled wedge — sloped nose, soft edges, nothing Lego about it — with
+// spoked wheels, a camera bar on its mast, a dish and a sample arm.
 export function buildRover() {
   const rover = new THREE.Group();
   const deckTex = paintHullSkin('#d9c08a', '#b3541e');
@@ -278,93 +340,123 @@ export function buildRover() {
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x1c222e, roughness: 0.85, metalness: 0.3 });
   const goldMat = new THREE.MeshStandardMaterial({ color: 0xf2c14e, metalness: 0.55, roughness: 0.35 });
 
-  // Chassis: a panelled deck on a dark skirt.
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.85, 4.7), deckMat);
-  deck.position.y = 1.32;
-  rover.add(deck);
-  const skirt = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.55, 3.9), darkMat);
-  skirt.position.y = 0.82;
-  rover.add(skirt);
-  // Deck cargo: an instrument box and a sample canister.
-  const inst = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.55, 1.9), darkMat);
-  inst.position.set(-0.6, 2.0, 0.7);
+  // The body: a side profile (sloped nose, flat deck, sloped stern)
+  // extruded across the width with a bevel, so every edge catches light
+  // softly instead of ending in a Lego corner.
+  const profile = new THREE.Shape();
+  profile.moveTo(-2.55, 0.55);
+  profile.lineTo(-2.7, 1.2);
+  profile.lineTo(-1.3, 1.78);
+  profile.lineTo(1.7, 1.88);
+  profile.lineTo(2.55, 1.45);
+  profile.lineTo(2.55, 0.6);
+  profile.closePath();
+  const bodyGeo = new THREE.ExtrudeGeometry(profile, { depth: 2.7, bevelEnabled: true, bevelThickness: 0.16, bevelSize: 0.16, bevelSegments: 2, steps: 1 });
+  bodyGeo.rotateY(-Math.PI / 2);
+  bodyGeo.translate(1.35, 0, 0);
+  const body = new THREE.Mesh(bodyGeo, deckMat);
+  rover.add(body);
+  // A dark belly pan under the body.
+  const belly = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.4, 4.2), darkMat);
+  belly.position.y = 0.62;
+  rover.add(belly);
+  // Deck cargo: an instrument pack and a sample canister.
+  const inst = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.5, 1.9), darkMat);
+  inst.position.set(-0.55, 2.15, 0.75);
   rover.add(inst);
   const canister = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 1.6, 10), goldMat);
   canister.rotation.x = Math.PI / 2;
-  canister.position.set(0.85, 1.95, 0.8);
+  canister.position.set(0.85, 2.1, 0.85);
   rover.add(canister);
 
-  // Six treaded wheels on rocker arms, gold hubs out.
-  const wheelGeo = new THREE.CylinderGeometry(0.68, 0.68, 0.44, 16);
-  const hubGeo = new THREE.CylinderGeometry(0.26, 0.26, 0.5, 10);
-  const armMat = darkMat;
+  // Six spoked wheels on rocker arms. The spokes and cleats are what
+  // make a wheel read as a wheel at screenshot distance.
+  const wheelGeo = new THREE.CylinderGeometry(0.8, 0.8, 0.5, 18);
+  const hubGeo = new THREE.CylinderGeometry(0.27, 0.27, 0.56, 10);
   for (const side of [-1, 1]) {
-    for (const z of [-1.75, 0, 1.75]) {
+    for (const z of [-1.8, 0, 1.8]) {
       const wheel = new THREE.Mesh(wheelGeo, darkMat);
       wheel.rotation.z = Math.PI / 2;
-      wheel.position.set(side * 1.95, 0.68, z);
+      wheel.position.set(side * 2.0, 0.8, z);
       rover.add(wheel);
       const hub = new THREE.Mesh(hubGeo, goldMat);
       hub.rotation.z = Math.PI / 2;
-      hub.position.set(side * 1.95, 0.68, z);
+      hub.position.set(side * 2.0, 0.8, z);
       rover.add(hub);
+      // Three spokes across the outer face.
+      for (let s = 0; s < 3; s++) {
+        const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.35, 0.16), goldMat);
+        spoke.position.set(side * 2.27, 0.8, z);
+        spoke.rotation.x = (s / 3) * Math.PI;
+        rover.add(spoke);
+      }
       // Tread cleats around the rim.
-      for (let c = 0; c < 8; c++) {
-        const a = (c / 8) * Math.PI * 2;
-        const cleat = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.14, 0.2), darkMat);
-        cleat.position.set(side * 1.95, 0.68 + Math.sin(a) * 0.68, z + Math.cos(a) * 0.68);
+      for (let c = 0; c < 9; c++) {
+        const a = (c / 9) * Math.PI * 2;
+        const cleat = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.15, 0.22), darkMat);
+        cleat.position.set(side * 2.0, 0.8 + Math.sin(a) * 0.8, z + Math.cos(a) * 0.8);
         cleat.rotation.x = -a;
         rover.add(cleat);
       }
-      // Rocker arm from the skirt to the wheel.
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 1.5), armMat);
-      arm.position.set(side * 1.6, 1.0, z * 0.62);
+      // Rocker arm from the belly to the wheel.
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 1.6), darkMat);
+      arm.position.set(side * 1.62, 1.05, z * 0.62);
       arm.rotation.x = z === 0 ? 0 : (z > 0 ? -0.62 : 0.62);
       rover.add(arm);
     }
   }
 
-  // Camera mast: a two-eyed head that carries the headlight lamp.
-  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.13, 2.3, 8), darkMat);
-  mast.position.set(0, 2.9, -1.75);
+  // Camera mast: a bar head with two eyes and the headlight lamp above,
+  // wrapped in a soft glow sprite so the rover carries its light visibly.
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 2.2, 8), darkMat);
+  mast.position.set(0, 2.95, -1.8);
   rover.add(mast);
-  const head = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.48, 0.5), deckMat);
-  head.position.set(0, 4.15, -1.75);
-  rover.add(head);
+  const headBar = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 1.5, 10), deckMat);
+  headBar.rotation.z = Math.PI / 2;
+  headBar.position.set(0, 4.1, -1.8);
+  rover.add(headBar);
   const eyeMat = new THREE.MeshBasicMaterial({ color: 0x9fe8ff });
-  for (const ex of [-0.28, 0.28]) {
-    const eye = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.1, 10), eyeMat);
+  for (const ex of [-0.45, 0.45]) {
+    const eye = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.12, 10), eyeMat);
     eye.rotation.x = Math.PI / 2;
-    eye.position.set(ex, 4.15, -2.03);
+    eye.position.set(ex, 4.1, -1.98);
     rover.add(eye);
   }
   const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 10), new THREE.MeshBasicMaterial({ color: 0xfff2b0 }));
-  lamp.position.set(0, 4.62, -1.75);
+  lamp.position.set(0, 4.55, -1.8);
   rover.add(lamp);
-  // Headlight discs on the nose.
+  const lampGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(paintGlowSprite('rgba(255,240,180,1)')), transparent: true, opacity: 0.55, depthWrite: false }));
+  lampGlow.scale.set(5.5, 5.5, 1);
+  lampGlow.position.copy(lamp.position);
+  rover.add(lampGlow);
+  // Headlight discs on the nose, and a lit rear panel with tail lights.
   for (const hx of [-0.8, 0.8]) {
     const disc = new THREE.Mesh(new THREE.CircleGeometry(0.17, 10), new THREE.MeshBasicMaterial({ color: 0xfff6c8 }));
-    disc.position.set(hx, 1.45, -2.36);
+    disc.position.set(hx, 1.3, -2.78);
     disc.rotation.y = Math.PI;
     rover.add(disc);
   }
-  // Red tail lights, so the rover reads from astern at night.
-  for (const hx of [-1.1, 1.1]) {
-    const tail = new THREE.Mesh(new THREE.CircleGeometry(0.13, 10), new THREE.MeshBasicMaterial({ color: 0xff4a3c }));
-    tail.position.set(hx, 1.5, 2.36);
+  const rearPanel = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.5, 0.08), new THREE.MeshStandardMaterial({ color: 0x2a1408, emissive: 0xff7a2a, emissiveIntensity: 0.55 }));
+  rearPanel.position.set(0, 1.35, 2.62);
+  rearPanel.rotation.x = -0.35;
+  rover.add(rearPanel);
+  for (const hx of [-1.25, 1.25]) {
+    const tail = new THREE.Mesh(new THREE.CircleGeometry(0.15, 10), new THREE.MeshBasicMaterial({ color: 0xff4a3c }));
+    tail.position.set(hx, 1.42, 2.6);
+    tail.rotation.x = -0.35;
     rover.add(tail);
   }
   // Comms dish at the stern, tilted up.
   const dish = new THREE.Mesh(new THREE.SphereGeometry(0.9, 14, 7, 0, Math.PI * 2, 0, 0.8), goldMat);
-  dish.position.set(0.95, 2.3, 1.95);
+  dish.position.set(0.95, 2.45, 2.0);
   dish.rotation.x = 2.2;
   rover.add(dish);
   // Sample arm, folded at the front-right quarter.
   const armBase = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.9, 0.3), darkMat);
-  armBase.position.set(1.45, 1.1, -2.0);
+  armBase.position.set(1.5, 1.15, -2.1);
   rover.add(armBase);
   const armReach = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 2.3), goldMat);
-  armReach.position.set(1.45, 1.5, -3.0);
+  armReach.position.set(1.5, 1.55, -3.1);
   armReach.rotation.x = 0.42;
   rover.add(armReach);
 
