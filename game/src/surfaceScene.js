@@ -217,11 +217,36 @@ function buildSiteStructure(kind, palette) {
   return group;
 }
 
+// The sky dome skin: a vertical gradient — deep zenith, the class
+// colour at the shoulders, and a horizon glow in the air's own tint.
+function paintSkyTexture(palette, atmosphere, inUmbra) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 32;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, inUmbra ? '#04050d' : '#060a18');
+  grad.addColorStop(0.45, inUmbra ? '#0a1020' : palette[0]);
+  grad.addColorStop(0.72, atmosphere);
+  grad.addColorStop(0.78, inUmbra ? '#131c30' : palette[1]);
+  grad.addColorStop(1, inUmbra ? '#0a0f1e' : palette[0]);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 32, 256);
+  const tex = new THREE.CanvasTexture(canvas);
+  return tex;
+}
+
 export function buildSurfaceScene(planet, planetClass, inUmbra) {
   const scene = new THREE.Scene();
   const pal = planetClass.palette;
   scene.background = new THREE.Color(inUmbra ? '#070a16' : pal[0]);
   scene.fog = new THREE.Fog(new THREE.Color(inUmbra ? '#070a16' : pal[0]), 60, 420);
+  // A gradient sky dome overhead, so the horizon has air in it.
+  const skyDome = new THREE.Mesh(
+    new THREE.SphereGeometry(880, 24, 14),
+    new THREE.MeshBasicMaterial({ map: paintSkyTexture(pal, planetClass.atmosphere, inUmbra), side: THREE.BackSide, fog: false, depthWrite: false })
+  );
+  scene.add(skyDome);
 
   const rng = mulberry32(planet.seed);
   // Ground: a Perlin-displaced plane wearing a painted skin of the same
@@ -239,6 +264,19 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
     posAttr.setZ(i, lift);
   }
   groundGeo.computeVertexNormals();
+  // Vertex shading by height: hollows sit dark, high ground catches the
+  // pale tone — the land gains a second layer of relief over its skin.
+  {
+    const colors = new Float32Array(posAttr.count * 3);
+    for (let i = 0; i < posAttr.count; i++) {
+      const lift = posAttr.getZ(i);
+      const shade = Math.max(0.52, Math.min(1.14, 0.78 + lift * 0.045));
+      colors[i * 3] = shade;
+      colors[i * 3 + 1] = shade;
+      colors[i * 3 + 2] = shade * (lift > 2 ? 1.04 : 0.97);
+    }
+    groundGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  }
   // The same lift the vertices got, callable per point (the plane's local
   // y is the world's -z), so sites, rocks and crystals sit ON the land.
   const groundLiftAt = (wx, wz) => {
@@ -246,8 +284,12 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
     const apron = Math.min(1, Math.max(0, (d - 24) / 60));
     return apron * (fbm2(groundNoise, wx * 0.016 + 7, -wz * 0.016 + 2, 3) * 13 + fbm2(groundNoise, wx * 0.09, -wz * 0.09, 2) * 1.4);
   };
+  const groundTex = paintGroundTexture(pal, planet.seed);
   const groundMat = new THREE.MeshStandardMaterial({
-    map: paintGroundTexture(pal, planet.seed),
+    map: groundTex,
+    bumpMap: groundTex,
+    bumpScale: 2.6,
+    vertexColors: true,
     roughness: 1,
   });
   if (inUmbra) groundMat.color = new THREE.Color(0x93a5c4);
@@ -341,6 +383,9 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
   light.position.set(120, 160, -80);
   scene.add(light);
   scene.add(new THREE.AmbientLight(inUmbra ? 0x46587e : 0x66707f, inUmbra ? 1.3 : 0.9));
+  // Hemisphere fill: sky colour from above, ground colour from below,
+  // so slopes shade softly instead of flipping between two flat tones.
+  scene.add(new THREE.HemisphereLight(new THREE.Color(pal[3]), new THREE.Color(pal[0]), inUmbra ? 0.85 : 0.65));
 
   // The sites themselves, placed on a ring the rover can drive.
   const siteObjects = [];
@@ -364,6 +409,25 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
     scene.add(holder);
     siteObjects.push({ site, holder });
   });
+
+  // Rubble around every site: broken shards of the same stone, so the
+  // structures read as ruins in a debris field, not exhibits on a lawn.
+  const shardGeo = new THREE.TetrahedronGeometry(1);
+  const shardMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(pal[0]).lerp(new THREE.Color(pal[2]), 0.3), roughness: 1 });
+  for (const { holder } of siteObjects) {
+    for (let i = 0; i < 8; i++) {
+      const shard = new THREE.Mesh(shardGeo, shardMat);
+      const a = rng() * Math.PI * 2;
+      const r = rngRange(rng, 9, 17);
+      const sx = holder.position.x + Math.cos(a) * r;
+      const sz = holder.position.z + Math.sin(a) * r;
+      const s = rngRange(rng, 0.5, 1.7);
+      shard.position.set(sx, groundLiftAt(sx, sz) + s * 0.3, sz);
+      shard.rotation.set(rng() * 3, rng() * 3, rng() * 3);
+      shard.scale.set(s, s * 0.7, s);
+      scene.add(shard);
+    }
+  }
 
   const rover = buildRover();
   rover.position.set(0, 0, 16);

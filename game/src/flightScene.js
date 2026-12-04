@@ -6,7 +6,7 @@
 // geometry, not in a caption.
 
 import * as THREE from 'three';
-import { paintPlanetTexture, paintCloudTexture, paintRingTexture, paintGlowSprite } from './planetTextures.js';
+import { paintPlanetTexture, paintCloudTexture, paintRingTexture, paintGlowSprite, paintNebulaTexture, paintGalaxyTexture, paintStarTexture } from './planetTextures.js';
 import { planetClassById } from './planetClasses.js';
 import { buildShip } from './shipModel.js';
 import { mulberry32, rngRange } from './seededRandom.js';
@@ -42,11 +42,15 @@ export function buildFlightScene(sector) {
   scene.add(starLight);
   scene.add(new THREE.AmbientLight(0x44557a, 1.35));
   const glowTex = new THREE.CanvasTexture(paintGlowSprite('rgba(255,225,160,1)'));
-  const starMesh = new THREE.Mesh(new THREE.SphereGeometry(46, 24, 18), new THREE.MeshBasicMaterial({ color: 0xffdf9e }));
+  const starMesh = new THREE.Mesh(new THREE.SphereGeometry(46, 28, 20), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(paintStarTexture(1234)) }));
   scene.add(starMesh);
   const starGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, transparent: true, depthWrite: false }));
   starGlow.scale.set(420, 420, 1);
   scene.add(starGlow);
+  // A second, wider corona in burnt orange, so the star burns in layers.
+  const corona = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(paintGlowSprite('rgba(255,140,40,1)')), transparent: true, opacity: 0.5, depthWrite: false }));
+  corona.scale.set(760, 760, 1);
+  scene.add(corona);
 
   // The Eclipser: a dead black sphere parked off the star, so in the hero
   // framing its disc bites the star's disc — the eclipse, in silhouette.
@@ -75,19 +79,60 @@ export function buildFlightScene(sector) {
     scene.add(points);
   }
 
-  // Nebula veils: huge soft glow sprites in deep violet and teal, so the
-  // black between stars has weather in it and the hero framing is never
-  // an empty void. They sit far out and never intersect a route.
-  const nebulaColors = ['rgba(90,50,160,1)', 'rgba(20,90,110,1)', 'rgba(140,60,90,1)', 'rgba(40,60,140,1)'];
+  // The Milky Way band: two thousand faint points swept along a tilted
+  // great circle, plus a brighter sparse layer — the sector has a sky,
+  // not a void with dots in it.
+  const bandNormal = new THREE.Vector3(0.35, 1, 0.25).normalize();
+  const bandAxis = new THREE.Vector3(1, 0, 0).cross(bandNormal).normalize();
+  const bandAxis2 = bandNormal.clone().cross(bandAxis).normalize();
+  const mwRng = mulberry32(2024);
+  for (const [count, size, opacity] of [[2400, 2.4, 0.55], [500, 4.2, 0.9]]) {
+    const geo = new THREE.BufferGeometry();
+    const pos = new Float32Array(count * 3);
+    const col = new Float32Array(count * 3);
+    const tint = new THREE.Color();
+    for (let i = 0; i < count; i++) {
+      const ang = mwRng() * Math.PI * 2;
+      const off = (mwRng() + mwRng() + mwRng() - 1.5) * 0.16;
+      const p = bandAxis.clone().multiplyScalar(Math.cos(ang))
+        .addScaledVector(bandAxis2, Math.sin(ang))
+        .addScaledVector(bandNormal, off)
+        .normalize()
+        .multiplyScalar(rngRange(mwRng, 4300, 4900));
+      pos.set([p.x, p.y, p.z], i * 3);
+      tint.setHSL(0.6 + mwRng() * 0.1 - 0.05, mwRng() * 0.35, 0.72 + mwRng() * 0.24);
+      if (mwRng() < 0.12) tint.setHSL(0.09, 0.7, 0.7);
+      col.set([tint.r, tint.g, tint.b], i * 3);
+    }
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const band = new THREE.Points(geo, new THREE.PointsMaterial({ size, vertexColors: true, transparent: true, opacity, sizeAttenuation: true, fog: false, depthWrite: false }));
+    scene.add(band);
+  }
+
+  // Nebula weather: painted Perlin cloud skins on huge sprites, in four
+  // hue families, so the black between stars has structure and colour.
+  const nebulaPairs = [['#3a1c6e', '#7a3a9e'], ['#0c3446', '#1c7a8a'], ['#4e1c34', '#9e3a5c'], ['#1c2c5e', '#3a5c9e'], ['#3a2c10', '#8a6a2a']];
   const nebRng = mulberry32(99);
-  for (let i = 0; i < 16; i++) {
-    const tex = new THREE.CanvasTexture(paintGlowSprite(nebulaColors[i % nebulaColors.length]));
-    const veil = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0.09, depthWrite: false, fog: false }));
-    const v = new THREE.Vector3().randomDirection().multiplyScalar(rngRange(nebRng, 2600, 4200));
+  const nebTexes = nebulaPairs.map(([a, b], i) => new THREE.CanvasTexture(paintNebulaTexture(500 + i * 7, a, b)));
+  for (let i = 0; i < 9; i++) {
+    const veil = new THREE.Sprite(new THREE.SpriteMaterial({ map: nebTexes[i % nebTexes.length], transparent: true, opacity: 0.34, depthWrite: false, fog: false }));
+    const v = new THREE.Vector3().randomDirection().multiplyScalar(rngRange(nebRng, 2800, 4300));
     veil.position.copy(v);
-    const s = rngRange(nebRng, 1500, 3000);
-    veil.scale.set(s, s, 1);
+    const s = rngRange(nebRng, 1900, 3400);
+    veil.scale.set(s, s * rngRange(nebRng, 0.6, 0.85), 1);
     scene.add(veil);
+  }
+  // Distant spiral galaxies hanging at the sector's edge.
+  const galTex = new THREE.CanvasTexture(paintGalaxyTexture(77));
+  const galRng = mulberry32(31);
+  for (let i = 0; i < 4; i++) {
+    const gal = new THREE.Sprite(new THREE.SpriteMaterial({ map: galTex, transparent: true, opacity: 0.5, depthWrite: false, fog: false }));
+    const v = new THREE.Vector3().randomDirection().multiplyScalar(rngRange(galRng, 4400, 5000));
+    gal.position.copy(v);
+    const s = rngRange(galRng, 500, 950);
+    gal.scale.set(s, s, 1);
+    scene.add(gal);
   }
 
   // Planets: per-pixel painted spheres with bump relief, an emissive
@@ -105,10 +150,23 @@ export function buildFlightScene(sector) {
     const mat = new THREE.MeshStandardMaterial({
       map: new THREE.CanvasTexture(skin.map),
       bumpMap: new THREE.CanvasTexture(skin.bump),
-      bumpScale: 0.9,
+      bumpScale: 2.4,
       roughness: ROUGHNESS[planet.classId] ?? 0.92,
       metalness: 0.08,
     });
+    // A fresnel rim in the atmosphere's colour, patched into the standard
+    // shader: the limb of every world glows faintly against the black, so
+    // a planet reads as a body with air, not a painted ball.
+    const rimColor = new THREE.Color(cls.atmosphere);
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.rimColor = { value: rimColor };
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vRimNormal;\nvarying vec3 vRimPos;')
+        .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvRimNormal = normalize(mat3(modelMatrix) * objectNormal);\nvRimPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform vec3 rimColor;\nvarying vec3 vRimNormal;\nvarying vec3 vRimPos;')
+        .replace('#include <opaque_fragment>', 'vec3 rimView = normalize(cameraPosition - vRimPos);\nfloat rimF = pow(1.0 - abs(dot(rimView, normalize(vRimNormal))), 3.0);\noutgoingLight += rimColor * rimF * 0.5;\n#include <opaque_fragment>');
+    };
     if (skin.emissive) {
       mat.emissiveMap = new THREE.CanvasTexture(skin.emissive);
       mat.emissive = new THREE.Color(EMISSIVE_TINTS[planet.classId] || 0xffffff);

@@ -234,6 +234,93 @@ export function paintRingTexture(seed, width = 256, height = 64) {
   return canvas;
 }
 
+// A nebula skin: two Perlin fields — one carves the cloud's shape, the
+// other mixes its colours — so deep space has weather with structure,
+// not round glow blobs. Painted once per hue family, shared by sprites.
+export function paintNebulaTexture(seed, colorA, colorB, width = 256) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = width;
+  const ctx = canvas.getContext('2d');
+  const img = ctx.createImageData(width, width);
+  const shape = makeNoise2D(seed * 37 + 3);
+  const hue = makeNoise2D(seed * 91 + 17);
+  const ca = hexRgb(colorA);
+  const cb = hexRgb(colorB);
+  for (let y = 0; y < width; y++) {
+    for (let x = 0; x < width; x++) {
+      const idx = (y * width + x) * 4;
+      const u = x / width;
+      const v = y / width;
+      const d = Math.hypot(u - 0.5, v - 0.5) * 2;
+      const n = fbm2(shape, u * 5, v * 5, 5) + (1 - d) * 0.55;
+      const a = Math.max(0, Math.min(1, (n - 0.28) * 2.6)) * Math.max(0, 1 - d * 0.85);
+      const t = Math.min(1, Math.max(0, fbm2(hue, u * 3 + 9, v * 3, 3) * 1.6 + 0.5));
+      const rgb = mixRgb(ca, cb, t);
+      img.data[idx] = rgb[0];
+      img.data[idx + 1] = rgb[1];
+      img.data[idx + 2] = rgb[2];
+      img.data[idx + 3] = a * 235;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas;
+}
+
+// A distant spiral galaxy: arms wound out of a bright core, alpha only
+// where the arms run. A few of these hang at the sector's edge.
+export function paintGalaxyTexture(seed, width = 256) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = width;
+  const ctx = canvas.getContext('2d');
+  const img = ctx.createImageData(width, width);
+  const noise = makeNoise2D(seed * 53 + 7);
+  for (let y = 0; y < width; y++) {
+    for (let x = 0; x < width; x++) {
+      const idx = (y * width + x) * 4;
+      const dx = x / width - 0.5;
+      const dy = y / width - 0.5;
+      const r = Math.hypot(dx, dy) * 2;
+      const ang = Math.atan2(dy, dx);
+      const arm = 0.5 + 0.5 * Math.sin(ang * 2 + r * 9 - seed % 3);
+      const dust = fbm2(noise, x / width * 6, y / width * 6, 3) * 0.3;
+      const a = Math.max(0, (arm * 0.75 + dust)) * Math.exp(-r * 2.6) + Math.exp(-r * 9) * 0.9;
+      img.data[idx] = 214;
+      img.data[idx + 1] = 226;
+      img.data[idx + 2] = 255;
+      img.data[idx + 3] = Math.max(0, Math.min(1, a)) * 230;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas;
+}
+
+// The heart-star's skin: granulated fire, bright heart, dark freckles.
+export function paintStarTexture(seed, width = 256) {
+  const height = width / 2;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  const img = ctx.createImageData(width, height);
+  const noise = makeNoise2D(seed * 17 + 5);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const idx = (y * width + x) * 4;
+      const n = fbm2(noise, (x / width) * 10, (y / height) * 5, 4);
+      const t = Math.min(1, Math.max(0, n * 1.7 + 0.55));
+      const rgb = mixRgb(mixRgb([214, 110, 20], [255, 178, 64], t), [255, 240, 190], Math.max(0, t - 0.72) * 2.6);
+      img.data[idx] = rgb[0];
+      img.data[idx + 1] = rgb[1];
+      img.data[idx + 2] = rgb[2];
+      img.data[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas;
+}
+
 // A small radial sprite texture for glows, stars and the scan ring.
 export function paintGlowSprite(inner = 'rgba(255,255,255,1)', outer = 'rgba(255,255,255,0)') {
   const canvas = document.createElement('canvas');

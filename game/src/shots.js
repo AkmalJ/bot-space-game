@@ -55,10 +55,15 @@ export function stageShot(name, ctx) {
     state.elapsed = t;
     state.sol = Math.floor(t / WORLD.solSeconds) + 1;
     const pPos = planetPosition(storm, stormStar, t);
-    const from = { x: pPos.x - Math.sin(0.7) * 185, y: pPos.y + 30, z: pPos.z - Math.cos(0.7) * 185 };
+    // Approach from the heart-star side: the one point light sits at the
+    // sector's heart, so only the face turned toward it is lit — the
+    // camera must look at that face, not the night side.
+    const out = Math.hypot(pPos.x, pPos.z) || 1;
+    const from = { x: pPos.x - (pPos.x / out) * 95, y: pPos.y + 24, z: pPos.z - (pPos.z / out) * 95 };
     aimShipAt(state, flight, from, pPos);
     flight.camStyle = 'hero';
     flight.thrusting = true;
+    state.nearestPlanetOverride = storm.id;
     state.scanned.add(storm.id);
     state.lastDiscovery = null;
     ctx.fireScanAtShip(640);
@@ -80,7 +85,7 @@ export function stageShot(name, ctx) {
     const back = 300;
     const from = { x: pPos.x - Math.sin(0.8) * back, y: pPos.y + 46, z: pPos.z - Math.cos(0.8) * back };
     aimShipAt(state, flight, from, pPos);
-    flight.camStyle = 'hero';
+    flight.camStyle = 'heroFront';
     flight.thrusting = true;
     state.nearestPlanetOverride = beaconPlanet.id;
     const two = CODEX_ENTRIES.find((e) => e.id === 'beacon-two');

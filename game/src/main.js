@@ -84,6 +84,10 @@ const chartCanvas = document.getElementById('chart');
 const hudRoot = document.getElementById('hud');
 const renderer = new THREE.WebGLRenderer({ canvas: flightCanvas, antialias: true });
 renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+// Filmic grade: ACES tone mapping rolls off the candy highlights and
+// deepens the shadows across every scene — flight, orbit and surface.
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
 const camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.5, 12000);
 const flightWorld = buildFlightScene(sector);
 const pulse = new ScanPulse(flightWorld.scene);

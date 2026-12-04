@@ -24,6 +24,16 @@ function paintHullSkin(base = '#ccd4e0', stripe = '#f2c14e') {
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = base;
   ctx.fillRect(0, 0, 512, 256);
+  // A three-band livery along the hull's length. On the lathe the
+  // canvas top is the nose and the bottom is the tail: a warm gold-tan
+  // prow section, pale mid plating, and a gunmetal engine section, so
+  // the ship wears its design instead of one flat colour.
+  ctx.fillStyle = '#c9a24d';
+  ctx.fillRect(0, 0, 512, 52);
+  ctx.fillStyle = '#39424f';
+  ctx.fillRect(0, 198, 512, 58);
+  ctx.fillStyle = '#20262f';
+  ctx.fillRect(0, 226, 512, 30);
   // Panel tone variation.
   for (let x = 0; x < 512; x += 64) {
     for (let y = 0; y < 256; y += 64) {
@@ -149,15 +159,33 @@ export function buildShip() {
   keelBlade.position.set(0, -1.05, -2.7);
   keelBlade.rotation.x = 0.38;
   ship.add(keelBlade);
-  // Sensor prow: a long spike ahead of the nose with a lit tip — the
-  // first thing that arrives anywhere the ship goes.
-  const prow = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.09, 2.4, 6), darkMat);
-  prow.rotation.x = Math.PI / 2;
-  prow.position.set(0, -0.15, -6.2);
-  ship.add(prow);
-  const prowTip = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), new THREE.MeshBasicMaterial({ color: 0x7ae8ff }));
-  prowTip.position.set(0, -0.15, -7.4);
-  ship.add(prowTip);
+  // The Lantern: the ship's signature. Two prongs fork from the nose
+  // and carry a glowing sensor orb suspended between their tips — the
+  // light the Kestrel-Verge carries into the dark, visible in every
+  // flight frame as a bright eye ahead of the hull.
+  for (const side of [-1, 1]) {
+    const base = new THREE.Vector3(side * 0.55, 0.55, -3.4);
+    const tip = new THREE.Vector3(side * 0.3, 0.1, -7.2);
+    const len = base.distanceTo(tip);
+    const prongGeo = new THREE.CylinderGeometry(0.07, 0.16, len, 8);
+    prongGeo.translate(0, len / 2, 0);
+    prongGeo.rotateX(Math.PI / 2);
+    const prong = new THREE.Mesh(prongGeo, goldMat);
+    prong.position.copy(base);
+    prong.lookAt(tip);
+    ship.add(prong);
+  }
+  const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.72, 18, 14), new THREE.MeshStandardMaterial({ color: 0xbdf3ff, emissive: 0x54c8ee, emissiveIntensity: 2.4, roughness: 0.2 }));
+  lantern.position.set(0, 0.1, -7.3);
+  ship.add(lantern);
+  const lanternRing = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.09, 8, 24), goldMat);
+  lanternRing.position.copy(lantern.position);
+  ship.add(lanternRing);
+  const lanternGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(paintGlowSprite('rgba(140,220,255,1)')), transparent: true, opacity: 0.5, depthWrite: false }));
+  lanternGlow.scale.set(6, 6, 1);
+  lanternGlow.position.copy(lantern.position);
+  ship.add(lanternGlow);
+  ship.userData.lantern = lantern;
   // Glass canopy blister, set into the taper.
   const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.92, 18, 12), glassMat);
   canopy.position.set(0, 1.32, -1.6);
@@ -273,6 +301,14 @@ export function buildShip() {
   }
   ring.position.z = 0.3;
   ship.add(ring);
+  // Four diagonal struts bolt the ring to the hull, so it reads as a
+  // mounted instrument, not a hoop floating around the ship.
+  for (const [sx, sy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+    const strut = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.2, 0.24), darkMat);
+    strut.position.set(sx * 1.82, sy * 1.82, 0.3);
+    strut.rotation.z = sx * sy * Math.PI / 4;
+    ship.add(strut);
+  }
   // Scanner dish on the spine, tilted toward the nose.
   const dish = new THREE.Mesh(new THREE.SphereGeometry(0.95, 16, 8, 0, Math.PI * 2, 0, 0.85), goldMat);
   dish.position.set(0, 1.85, -0.7);
@@ -326,7 +362,7 @@ export function buildShip() {
   }
   ship.add(sailPivot);
 
-  ship.userData = { ring, sailPivot, engines };
+  ship.userData = { ring, sailPivot, engines, lantern };
   return ship;
 }
 

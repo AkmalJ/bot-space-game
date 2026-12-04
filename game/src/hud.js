@@ -20,7 +20,7 @@ export function renderHud(root, state) {
   const logLines = latestLines(state.log, 6)
     .map((l) => `<div class="log-line"><span class="log-sol">SOL ${l.sol}</span> ${l.text}</div>`)
     .join('');
-  const beaconText = state.beaconsLit.map((b, i) => `<span class="${b ? 'beacon-on' : 'beacon-off'}">BEACON ${['I', 'II', 'III'][i]} ${b ? 'LIT' : 'DARK'}</span>`).join(' · ');
+  const beaconText = state.beaconsLit.map((b, i) => `<div class="beacon-row ${b ? 'on' : 'off'}"><span class="dot"></span>BEACON ${['I', 'II', 'III'][i]} — ${b ? 'LIT' : 'DARK'}</div>`).join('');
   root.innerHTML = `
     <div class="hud-top">
       <div class="hud-title">UMBRA&nbsp;VERGE</div>

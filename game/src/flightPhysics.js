@@ -66,13 +66,20 @@ export function poseShipAndCamera(ship, camera, flight, elapsed) {
   // closer, wider and higher, so the ship reads in three-quarter view —
   // hull, ring, sails and nose in one silhouette — instead of dead astern.
   const hero = flight.camStyle === 'hero';
+  // heroFront: the camera waits ahead of the ship, quartering off its
+  // bow, so the fork, the lantern orb and the prow band face the lens —
+  // the ship's face, not its wake.
+  const front = flight.camStyle === 'heroFront';
+  // heroSide: the camera rides off the bow quarter — the ship's face in
+  // three-quarter profile AND its destination still ahead in frame.
+  const side = flight.camStyle === 'heroSide';
   const camPos = flight.position.clone()
-    .addScaledVector(forward, hero ? -33 : -40)
-    .addScaledVector(right, hero ? 22 : 9)
-    .add(new THREE.Vector3(0, hero ? 16 : 11, 0))
+    .addScaledVector(forward, side ? 6 : front ? 36 : hero ? -33 : -40)
+    .addScaledVector(right, side ? 37 : front ? 21 : hero ? 22 : 9)
+    .add(new THREE.Vector3(0, side ? 13 : front ? 11 : hero ? 16 : 11, 0))
     .addScaledVector(flight.velocity, -0.05);
   camera.position.lerp(camPos, 0.16);
-  const lookAt = flight.position.clone().addScaledVector(forward, hero ? 42 : 60).addScaledVector(right, hero ? -10 : -4).add(new THREE.Vector3(0, hero ? 4 : 5, 0));
+  const lookAt = flight.position.clone().addScaledVector(forward, side ? 52 : front ? -14 : hero ? 42 : 60).addScaledVector(right, side ? -7 : front ? -5 : hero ? -10 : -4).add(new THREE.Vector3(0, side ? 3 : front ? 2 : hero ? 4 : 5, 0));
   camera.lookAt(lookAt);
   const flames = ship.userData.engines || [];
   for (const f of flames) f.visible = flight.thrusting;

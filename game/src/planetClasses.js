@@ -7,7 +7,7 @@ export const PLANET_CLASSES = [
   {
     id: 'ember',
     name: 'Ember World',
-    palette: ['#3a1408', '#7a2a0e', '#c85a1e', '#f59e4c', '#ffd9a0'],
+    palette: ['#1f0d06', '#5f2110', '#a03c17', '#e06a24', '#ffc98a'],
     atmosphere: '#ff9a3c',
     yield: { starlight: 0, data: 2, salvage: 3 },
     hazard: 'Lava vents — hull ticks down on the surface',
@@ -17,7 +17,7 @@ export const PLANET_CLASSES = [
   {
     id: 'ocean',
     name: 'Ocean World',
-    palette: ['#041e33', '#0a4a6e', '#1283a8', '#45c4d8', '#c8f2f2'],
+    palette: ['#03182b', '#073d5e', '#0d6e8f', '#2fa8bf', '#bfeef2'],
     atmosphere: '#5ad2e8',
     yield: { starlight: 1, data: 3, salvage: 1 },
     hazard: 'Pressure storms — oxygen drains fast outside',
@@ -27,7 +27,7 @@ export const PLANET_CLASSES = [
   {
     id: 'frozen',
     name: 'Frozen World',
-    palette: ['#0c1a2e', '#274a6e', '#5a8ab5', '#a8cdea', '#ffffff'],
+    palette: ['#0a1626', '#1f3d5c', '#4d7396', '#9dbfdd', '#f4faff'],
     atmosphere: '#a8cdea',
     yield: { starlight: 0, data: 4, salvage: 2 },
     hazard: 'Whiteout — the rover light reaches half as far',
@@ -37,7 +37,7 @@ export const PLANET_CLASSES = [
   {
     id: 'verdant',
     name: 'Verdant World',
-    palette: ['#0a2410', '#1e5a2a', '#3f9e4d', '#8fd45a', '#e8f7b0'],
+    palette: ['#081a0e', '#17401f', '#2c7038', '#6fae4e', '#dcefae'],
     atmosphere: '#8fd45a',
     yield: { starlight: 2, data: 3, salvage: 0 },
     hazard: 'Spore air — filters clog, oxygen costs double',
@@ -47,7 +47,7 @@ export const PLANET_CLASSES = [
   {
     id: 'desert',
     name: 'Desert World',
-    palette: ['#2e1a06', '#7a4a16', '#c89040', '#eebd78', '#fdf0cd'],
+    palette: ['#241304', '#6e4212', '#b57f31', '#e0aa54', '#f7e3b0'],
     atmosphere: '#eebd78',
     yield: { starlight: 3, data: 1, salvage: 2 },
     hazard: 'Glass storms — hull scratches on every drive',
@@ -57,7 +57,7 @@ export const PLANET_CLASSES = [
   {
     id: 'storm',
     name: 'Storm Giant',
-    palette: ['#160b2e', '#3c206e', '#7040b8', '#a678e8', '#e8dcff'],
+    palette: ['#120826', '#2c1854', '#54308f', '#8a63c9', '#e6d9ff'],
     atmosphere: '#a678e8',
     yield: { starlight: 2, data: 5, salvage: 0 },
     hazard: 'No landing — scan from orbit only',
@@ -67,7 +67,7 @@ export const PLANET_CLASSES = [
   {
     id: 'relic',
     name: 'Relic World',
-    palette: ['#141018', '#33262e', '#6e4256', '#b87a8a', '#f2d8de'],
+    palette: ['#100d14', '#2b2129', '#5c4152', '#a3747f', '#ecd9dc'],
     atmosphere: '#e8a8b8',
     yield: { starlight: 0, data: 6, salvage: 4 },
     hazard: 'Dead ground — nothing harvests here, everything is found',
@@ -77,7 +77,7 @@ export const PLANET_CLASSES = [
   {
     id: 'garden',
     name: 'Garden Moon',
-    palette: ['#101f16', '#2a5a3a', '#57a86b', '#a3dba8', '#f4ffe0'],
+    palette: ['#0d1c12', '#24482e', '#497c52', '#93bd8d', '#eef7dc'],
     atmosphere: '#a3dba8',
     yield: { starlight: 1, data: 2, salvage: 1 },
     hazard: 'None recorded — the safest ground in the sector',
