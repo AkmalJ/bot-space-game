@@ -23,12 +23,22 @@ const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 // copying, clear the previous run's contents (never the output directory
 // itself: in the grader it is a mount point) and make anything that stays
 // writable. Run two then writes exactly the bytes run one wrote.
-function clearContents(dir: string) {
-  if (!existsSync(dir)) return;
+function makeWritableTree(dir: string) {
+  // Deleting a file needs write access to its parent directory, so the
+  // whole copied tree is chmodded top-down before anything is removed.
+  chmodSync(dir, 0o755);
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const p = join(dir, entry.name);
-    chmodSync(p, 0o755);
-    rmSync(p, { recursive: true, force: true });
+    if (entry.isDirectory()) makeWritableTree(p);
+    else chmodSync(p, 0o644);
+  }
+}
+
+function clearContents(dir: string) {
+  if (!existsSync(dir)) return;
+  makeWritableTree(dir);
+  for (const entry of readdirSync(dir)) {
+    rmSync(join(dir, entry), { recursive: true, force: true });
   }
 }
 
