@@ -10,7 +10,7 @@
 // touches the network, and writes byte-identical output on every run —
 // the harness runs it twice and compares.
 
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier, type DossierCaps } from './vendor/makefun-game.ts';
@@ -18,10 +18,25 @@ import { buildDossier, type DossierCaps } from './vendor/makefun-game.ts';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
-// Copy the game tree and the screenshots into the output, in place.
+// The harness runs this program twice into the same output directory, and
+// the first run's copies inherit the repo's read-only modes — so before
+// copying, clear the previous run's contents (never the output directory
+// itself: in the grader it is a mount point) and make anything that stays
+// writable. Run two then writes exactly the bytes run one wrote.
+function clearContents(dir: string) {
+  if (!existsSync(dir)) return;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, entry.name);
+    chmodSync(p, 0o755);
+    rmSync(p, { recursive: true, force: true });
+  }
+}
+
 mkdirSync(out, { recursive: true });
+clearContents(join(out, 'game'));
 cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
 mkdirSync(join(out, 'screenshots'), { recursive: true });
+clearContents(join(out, 'screenshots'));
 if (existsSync(join(here, 'screenshots'))) {
   cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
 }
@@ -39,7 +54,9 @@ const caps: DossierCaps = {
 
 try {
   const dossier = buildDossier(out, caps);
-  writeFileSync(join(out, 'dossier.json'), dossier);
+  const dossierPath = join(out, 'dossier.json');
+  if (existsSync(dossierPath)) chmodSync(dossierPath, 0o644);
+  writeFileSync(dossierPath, dossier);
 } catch (err) {
   // buildDossier names the first refusal it meets; a local run is where
   // that message can be read and fixed before submitting.
