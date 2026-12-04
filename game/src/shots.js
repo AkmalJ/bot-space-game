@@ -59,7 +59,7 @@ export function stageShot(name, ctx) {
     // sector's heart, so only the face turned toward it is lit — the
     // camera must look at that face, not the night side.
     const out = Math.hypot(pPos.x, pPos.z) || 1;
-    const from = { x: pPos.x - (pPos.x / out) * 95, y: pPos.y + 24, z: pPos.z - (pPos.z / out) * 95 };
+    const from = { x: pPos.x - (pPos.x / out) * 138, y: pPos.y + 28, z: pPos.z - (pPos.z / out) * 138 };
     aimShipAt(state, flight, from, pPos);
     flight.camStyle = 'hero';
     flight.thrusting = true;
