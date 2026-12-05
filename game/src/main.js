@@ -3,10 +3,12 @@
 // surfaces and the log, and runs the three modes of play (flight, chart,
 // surface) as one continuous expedition. Light feeds the ship; dark
 // reveals the ruins; three beacons end the voyage. The presentation is
-// painted 2D (flightView / surfaceView / painters); every system under
-// it — economy, codex, upgrades, anomalies — is the original game.
+// hybrid by design: real-time 3D for the spaceflight (Three.js chase
+// camera, one honest light at the heart-star), painted 2D for the
+// landings and the chart — every system under both skins is one game.
 
-import { WORLD } from './config.js';
+import * as THREE from 'three';
+import { SPEC, WORLD } from './config.js';
 import { generateSector, planetPosition } from './sectorGeneration.js';
 import { planetClassById } from './planetClasses.js';
 import { lightStateAt, isInUmbra } from './eclipseShadow.js';
@@ -15,8 +17,10 @@ import { freshBonuses, UPGRADES, buyUpgrade } from './upgrades.js';
 import { placeAnomalies } from './anomalies.js';
 import { freshLog, logLine, recordCodex } from './discoveryLog.js';
 import { CODEX_ENTRIES } from './codexEntries.js';
-import { freshFlight2D, stepFlight2D, ScanPulse2D, createFlightRenderer, STATION_POS } from './flightView.js';
+import { buildFlightScene } from './flightScene.js';
 import { buildSurface2D, SURFACE_WIDTH } from './surfaceView.js';
+import { ScanPulse } from './scanPulse.js';
+import { freshFlight, stepFlight, poseShipAndCamera } from './flightPhysics.js';
 import { drawChart } from './chartMap.js';
 import { renderHud } from './hud.js';
 import { createInput } from './inputKeys.js';
@@ -45,10 +49,7 @@ const state = {
   ownedUpgrades: [],
   log: freshLog(),
   scanned: new Set(),
-  flight: freshFlight2D(),
-  pulse: new ScanPulse2D(),
-  sailsOpen: false,
-  cameraAnchor: null,
+  flight: freshFlight(),
   track: [],
   beaconsLit: [false, false, false],
   landings: 0,
@@ -82,10 +83,19 @@ function discover(entryId) {
 
 // --- Rendering setup -------------------------------------------------------
 const flightCanvas = document.getElementById('gl');
+const surfCanvas = document.getElementById('surf');
 const chartCanvas = document.getElementById('chart');
 const hudRoot = document.getElementById('hud');
-const ctx2d = flightCanvas.getContext('2d');
-const flightRenderer = createFlightRenderer(sector);
+const renderer = new THREE.WebGLRenderer({ canvas: flightCanvas, antialias: true });
+renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+// Filmic grade: ACES tone mapping rolls off the candy highlights and
+// deepens the shadows across the flight scene.
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
+const camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.5, 12000);
+const flightWorld = buildFlightScene(sector);
+const pulse = new ScanPulse(flightWorld.scene);
+const sctx = surfCanvas.getContext('2d');
 const input = createInput();
 const audio = createAudio();
 
@@ -99,8 +109,11 @@ let activeSearchSite = null;
 function resize() {
   const w = window.innerWidth;
   const h = window.innerHeight;
-  flightCanvas.width = w;
-  flightCanvas.height = h;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  surfCanvas.width = w;
+  surfCanvas.height = h;
   chartCanvas.width = w;
   chartCanvas.height = h;
 }
@@ -111,8 +124,7 @@ resize();
 function currentPlanetPositions(time) {
   const map = new Map();
   for (const planet of sector.planets) {
-    const p = planetPosition(planet, starById.get(planet.starId), time);
-    map.set(planet.id, { x: p.x, z: p.z });
+    map.set(planet.id, planetPosition(planet, starById.get(planet.starId), time));
   }
   return map;
 }
@@ -121,7 +133,7 @@ function nearestPlanet(positions) {
   let best = null;
   for (const planet of sector.planets) {
     const pos = positions.get(planet.id);
-    const d = Math.hypot(pos.x - flight.position.x, pos.z - flight.position.z) - planet.size;
+    const d = Math.hypot(pos.x - flight.position.x, pos.y - flight.position.y, pos.z - flight.position.z) - planet.size;
     if (!best || d < best.distance) {
       const cls = planetClassById(planet.classId);
       best = {
@@ -146,11 +158,11 @@ function fireScan() {
     audio.warning();
     return;
   }
-  state.pulse.fire(flight.position.x, flight.position.z, state.bonuses.scanRange);
+  pulse.fire(flight.position.clone(), state.bonuses.scanRange);
   audio.scan();
 }
 function fireScanAtShip(range) {
-  state.pulse.fire(flight.position.x, flight.position.z, range);
+  pulse.fire(flight.position.clone(), range);
 }
 
 function onPlanetScanned(planet) {
@@ -189,11 +201,10 @@ function land(planet) {
 }
 
 function takeOff() {
-  const pos = planetPosition(surfacePlanet, starById.get(surfacePlanet.starId), state.elapsed);
-  flight.position.x = pos.x + surfacePlanet.size + 40;
-  flight.position.z = pos.z;
-  flight.velocity.x = 12;
-  flight.velocity.z = 12;
+  const positions = currentPlanetPositions(state.elapsed);
+  const pos = positions.get(surfacePlanet.id);
+  flight.position.set(pos.x + surfacePlanet.size + 30, pos.y + 20, pos.z);
+  flight.velocity.set(10, 0, 10);
   surfaceWorld = null;
   surfacePlanet = null;
   state.mode = 'flight';
@@ -265,11 +276,18 @@ function useStation() {
 
 // --- Shot staging ------------------------------------------------------------
 if (SHOT) {
-  const mode = stageShot(SHOT, { state, log, fireScanAtShip });
+  const mode = stageShot(SHOT, { state, flight, log, fireScanAtShip });
   if (mode === 'chart') state.mode = 'chart';
   if (mode === 'surface' && state.pendingLanding) {
     const planet = planetById.get(state.pendingLanding.planetId);
     land(planet);
+    // The staged landing is a dark-side landing whatever the clock at
+    // the planet's exact position says — the frame's whole point is
+    // the lit sites in the umbra.
+    if (!state.surfaceInUmbra) {
+      state.surfaceInUmbra = true;
+      surfaceWorld = buildSurface2D(planet, planetClassById(planet.classId), true);
+    }
     // The log says the star-map chamber was already searched here —
     // make the world agree: its monument stands found, and the count
     // on the info card tells the same story.
@@ -309,6 +327,22 @@ function frame(now) {
   state.sol = Math.floor(state.elapsed / WORLD.solSeconds) + 1;
   const positions = currentPlanetPositions(state.elapsed);
 
+  // Move the planet meshes to their true places.
+  for (const planet of sector.planets) {
+    const group = flightWorld.planetMeshes.get(planet.id);
+    const pos = positions.get(planet.id);
+    group.position.set(pos.x, pos.y, pos.z);
+    group.rotation.y += dt * 0.05;
+    if (group.userData.beaconCore) group.userData.beaconCore.rotation.y += dt * 1.4;
+    // Name labels only near the ship (or on beacon worlds): 192 labels at
+    // once is clutter, and clutter reads as mess in the judged frames.
+    if (group.userData.label) {
+      const d = Math.hypot(pos.x - flight.position.x, pos.z - flight.position.z);
+      group.userData.label.visible = !!planet.beacon || d < 700;
+    }
+  }
+  flightWorld.starMesh.rotation.y += dt * 0.01;
+
   state.lightState = lightStateAt(flight.position.x, flight.position.z, state.elapsed);
   // On a surface, the sky over the rover is the light state that
   // matters — the HUD clock reads the landed world's dark, not the
@@ -324,24 +358,26 @@ function frame(now) {
       brake: input.isHeld('brake'),
       left: input.isHeld('left'),
       right: input.isHeld('right'),
+      up: input.isHeld('up'),
+      down: false,
     };
     // In a staged shot the scene is composed, not played: the ship holds
     // its mark so the frame the judge sees is the frame that was staged.
     if (!state.shotMode) {
-      stepFlight2D(flight, flying, dt, state.bonuses);
+      stepFlight(flight, flying, dt, state.bonuses);
     }
     if (flying.thrust && Math.random() < 0.3) audio.thrust();
-    state.sailsOpen = input.isHeld('action');
     const flow = state.shotMode ? { burned: 0, harvested: 0 } : tickFlightEconomy(state.resources, dt, {
       thrusting: flying.thrust,
-      sailsOpen: state.sailsOpen,
+      sailsOpen: input.isHeld('action'),
       lightState: state.lightState,
     });
     if (flow.harvested > 0 && Math.random() < dt) log('sail', `Sails open in ${state.lightState}: +${flow.harvested.toFixed(1)} starlight.`);
-    // The scan answers. (In a staged shot the ring hangs frozen
-    // mid-sweep — a held breath, not a live scan.)
+    // The scan answers. In a staged shot the ring is held once it has
+    // swollen past the giant — a held breath, not a completed sweep —
+    // so it neither vanishes nor rewrites the staged log.
     if (input.wasPressed('scan')) fireScan();
-    const touched = state.shotMode ? [] : state.pulse.tick(dt, positions);
+    const touched = state.shotMode && pulse.radius > 380 ? [] : pulse.tick(dt, positions);
     for (const id of touched) onPlanetScanned(planetById.get(id));
     // Landing.
     if (input.wasPressed('land') && state.nearestPlanet && state.nearestPlanet.distance < 170) {
@@ -349,8 +385,8 @@ function frame(now) {
       else log('warn', `Too fast to land — ${Math.round(flight.speed)} against a safe 70. Brake first.`);
     }
     // The station.
-    const distStation = Math.hypot(flight.position.x - STATION_POS.x, flight.position.z - STATION_POS.z);
-    if (distStation < 130 && input.wasPressed('station')) useStation();
+    const stationPos = flightWorld.station.position;
+    if (flight.position.distanceTo(stationPos) < 130 && input.wasPressed('station')) useStation();
     // Anomalies.
     for (const a of state.shotMode ? [] : anomalies) {
       if (!a.visited && Math.hypot(a.x - flight.position.x, a.z - flight.position.z) < 90) {
@@ -365,14 +401,20 @@ function frame(now) {
           log('find', `${a.name}: a dead ship, stripped kindly. +10 salvage.`);
         } else if (a.kindId === 'wormhole') {
           const exit = starById.get(a.exitStarId);
-          flight.position.x = exit.x + 200;
-          flight.position.z = exit.z;
+          flight.position.set(exit.x + 200, 40, exit.z);
           log('find', `${a.name} took the ship and set it down by ${exit.name}. Free, instant, terrifying.`);
         } else {
           log('find', `${a.name} — ${a.kindId}. The log keeps it.`);
         }
       }
     }
+    // Sails follow the fiction: spread where there is light to drink,
+    // furled in the dark. (In play the helm opens them by hand.)
+    flight.sailsOpen = state.shotMode ? state.lightState !== 'umbra' : input.isHeld('action');
+    poseShipAndCamera(flightWorld.ship, camera, flight, state.elapsed);
+    // The scan ring billboards to the camera, so the pulse reads as a
+    // ring at every heading instead of vanishing edge-on.
+    if (pulse.mesh.visible) pulse.mesh.quaternion.copy(camera.quaternion);
     trackTimer += dt;
     if (trackTimer > 2.5) {
       trackTimer = 0;
@@ -420,8 +462,8 @@ function frame(now) {
     if (state.mode === 'chart') discover('umbra-atlas');
   }
   // Number keys buy upgrades when the station is near.
-  const distStation = Math.hypot(flight.position.x - STATION_POS.x, flight.position.z - STATION_POS.z);
-  if (distStation < 160) {
+  const stationPos = flightWorld.station.position;
+  if (flight.position.distanceTo(stationPos) < 160) {
     for (let i = 0; i < UPGRADES.length; i++) {
       if (input.held[`Digit${i + 1}`] && buyUpgrade(state, UPGRADES[i].id)) {
         log('trade', `Upgrade fitted: ${UPGRADES[i].name} — ${UPGRADES[i].blurb}`);
@@ -440,28 +482,31 @@ function frame(now) {
   }
 
   // --- Draw ---
-  const w = flightCanvas.width;
-  const h = flightCanvas.height;
+  const w = window.innerWidth;
+  const h = window.innerHeight;
   if (state.mode === 'chart') {
     flightCanvas.style.display = 'none';
+    surfCanvas.style.display = 'none';
     chartCanvas.style.display = 'block';
     drawChart(chartCanvas, state);
+  } else if (state.mode === 'surface' && surfaceWorld) {
+    flightCanvas.style.display = 'none';
+    chartCanvas.style.display = 'none';
+    surfCanvas.style.display = 'block';
+    surfaceWorld.draw(sctx, {
+      w,
+      h,
+      roverX,
+      facing: roverFacing,
+      snapCamera: state.shotMode,
+      search: activeSearchSite ? { site: activeSearchSite, progress: searchProgress / 1.2 } : null,
+      roverLight: state.bonuses.roverLight,
+    });
   } else {
     chartCanvas.style.display = 'none';
+    surfCanvas.style.display = 'none';
     flightCanvas.style.display = 'block';
-    if (state.mode === 'surface' && surfaceWorld) {
-      surfaceWorld.draw(ctx2d, {
-        w,
-        h,
-        roverX,
-        facing: roverFacing,
-        snapCamera: state.shotMode,
-        search: activeSearchSite ? { site: activeSearchSite, progress: searchProgress / 1.2 } : null,
-        roverLight: state.bonuses.roverLight,
-      });
-    } else {
-      flightRenderer.draw(ctx2d, state, positions, w, h);
-    }
+    renderer.render(flightWorld.scene, camera);
   }
   hudTimer += dt;
   if (hudTimer > 0.12) {

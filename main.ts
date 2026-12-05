@@ -1,8 +1,9 @@
 // Umbra Verge — hand-in program for the make.fun space exploration bounty.
 //
 // The game itself is the game/ folder beside this file: plain static files
-// (an index.html and its ES modules — a painted 2D canvas game with no
-// dependencies at all) that a desktop browser opens offline. This program's one job is to hand that
+// (an index.html and its ES modules — a hybrid game: Three.js 3D flight
+// with a vendored three.module.min.js, painted 2D landings and chart)
+// that a desktop browser opens offline. This program's one job is to hand that
 // game in exactly as the kit requires: copy game/ and screenshots/ into
 // the output directory and write dossier.json there with the kit's own
 // buildDossier, under the competition's caps. It never deletes the output

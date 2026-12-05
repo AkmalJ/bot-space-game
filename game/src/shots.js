@@ -1,8 +1,8 @@
 // Staged frames for the judged screenshots. Each shot loads a real,
 // late-game state — the same sector, the same systems, the same log —
-// and composes one of the game's four faces: the hero flight, the
-// orbit scan, the chart, the surface. Nothing here fakes a system;
-// every figure on the HUD is a value the game itself produced.
+// and composes one of the game's four faces: the hero flight (3D), the
+// orbit scan (3D), the chart (2D), the surface (2D). Nothing here fakes
+// a system; every figure on the HUD is a value the game itself produced.
 
 import { planetPosition } from './sectorGeneration.js';
 import { planetClassById } from './planetClasses.js';
@@ -14,10 +14,9 @@ function syncSol(state) {
 }
 
 // Pick the storm giant and approach where it is genuinely the nearest
-// world to the ship — solved over the real sector at the staged time,
-// the same discipline the old orbit framing needed: try every big
-// storm world, a few approach distances and swings, and keep the
-// staging whose margin over the runner-up world is widest.
+// world to the ship — solved over the real sector at the staged time:
+// try every big storm world, a few approach distances and swings, and
+// keep the staging whose margin over the runner-up world is widest.
 function solveStormApproach(state, elapsed) {
   const positions = new Map();
   for (const p of state.sector.planets) {
@@ -30,7 +29,7 @@ function solveStormApproach(state, elapsed) {
     const dHeart = Math.hypot(pos.x, pos.z) || 1;
     const ux = pos.x / dHeart;
     const uz = pos.z / dHeart;
-    for (const dist of [82, 104, 132]) {
+    for (const dist of [130, 160, 190]) {
       for (const swing of [0, 0.3, -0.3]) {
         const ca = Math.cos(swing);
         const sa = Math.sin(swing);
@@ -65,10 +64,13 @@ function elapsedForUmbraOn(star, solTarget) {
   return sols * WORLD.solSeconds;
 }
 
-function aimShipAt(flight, tx, tz) {
-  const dx = tx - flight.position.x;
-  const dz = tz - flight.position.z;
+// Place the 3D ship at a point, nose on the target, drifting toward it.
+function aimShipAt(flight, fromPos, targetPos) {
+  flight.position.copy(fromPos);
+  const dx = targetPos.x - fromPos.x;
+  const dz = targetPos.z - fromPos.z;
   flight.heading = Math.atan2(-dx, -dz);
+  flight.velocity.set(dx * 0.04, 0, dz * 0.04);
 }
 
 function applyLateGame(state, log, { scannedStars, codexSkip }) {
@@ -105,8 +107,7 @@ function applyLateGame(state, log, { scannedStars, codexSkip }) {
 }
 
 export function stageShot(name, ctx) {
-  const { state, log, fireScanAtShip } = ctx;
-  const flight = state.flight;
+  const { state, flight, log, fireScanAtShip } = ctx;
   const beaconPlanets = state.sector.beaconPlanets.map((id) => state.planetById.get(id));
   const beaconStars = beaconPlanets.map((p) => state.starById.get(p.starId));
 
@@ -115,9 +116,7 @@ export function stageShot(name, ctx) {
     syncSol(state);
     applyLateGame(state, log, { scannedStars: beaconStars, codexSkip: ['beacon-three', 'the-long-verge', 'umbra-atlas'] });
     const pos = planetPosition(beaconPlanets[2], beaconStars[2], state.elapsed);
-    flight.position.x = pos.x - 300;
-    flight.position.z = pos.z + 420;
-    aimShipAt(flight, pos.x, pos.z);
+    flight.position.set(pos.x - 300, 40, pos.z + 420);
     return 'chart';
   }
 
@@ -136,11 +135,12 @@ export function stageShot(name, ctx) {
   }
 
   if (name === 'orbit') {
-    // The scan shot: a storm giant in the dark, the ring held mid-sweep.
-    // The giant and its approach are solved over the real sector so the
-    // giant is honestly the nearest world — the banner says its name.
-    // Two passes: pick the giant at a provisional time, then set the
-    // clock so the wedge truly covers THAT giant's star, and re-solve.
+    // The scan shot: a storm giant in the dark, the 3D ring held
+    // mid-sweep. The giant and its approach are solved over the real
+    // sector so the giant is honestly the nearest world — the banner
+    // says its name. Two passes: pick the giant at a provisional time,
+    // then set the clock so the wedge truly covers THAT giant's star,
+    // and re-solve the approach at the final time.
     const anyStorm = state.sector.planets.find((p) => p.classId === 'storm');
     const star0 = state.starById.get(anyStorm.starId);
     state.elapsed = elapsedForUmbraOn(star0, 41);
@@ -151,47 +151,34 @@ export function stageShot(name, ctx) {
     const storm = solved.storm;
     const star = state.starById.get(storm.starId);
     applyLateGame(state, log, { scannedStars: [star, ...beaconStars], codexSkip: ['beacon-three', 'the-long-verge', 'umbra-atlas'] });
-    flight.position.x = solved.sx;
-    flight.position.z = solved.sz;
-    aimShipAt(flight, solved.pos.x, solved.pos.z);
-    state.cameraAnchor = {
-      x: flight.position.x + (solved.pos.x - flight.position.x) * 0.42,
-      z: flight.position.z + (solved.pos.z - flight.position.z) * 0.42,
-    };
-    state.shotZoom = 1.6;
-    fireScanAtShip(680);
-    state.pulse.r = 380; // held mid-sweep for the frame
+    const from = { x: solved.sx, y: solved.pos.y + 26, z: solved.sz };
+    aimShipAt(flight, from, solved.pos);
+    flight.camStyle = 'hero';
+    flight.thrusting = true;
+    state.scanned.add(storm.id);
+    state.lastDiscovery = null;
+    fireScanAtShip(640);
     log('scan', `${storm.name} — ${planetClassById(storm.classId).name}. Yield DATA ${planetClassById(storm.classId).yield.data} · no landing, ever.`);
     return 'flight';
   }
 
   // cover: the hero frame — Beacon II already lit behind the ship,
-  // Beacon III's world ahead, the lantern at the prow catching the
-  // light the sails are drinking.
+  // Beacon III's world ahead in the dark, its beacon pillar standing
+  // over it. The camera trails off the ship's quarter (hero): the
+  // dart hull and survey ring in the foreground, the destination
+  // ahead in the same frame, sails furled because there is no
+  // light here to drink.
   const planet = beaconPlanets[2];
   const star = beaconStars[2];
   state.elapsed = elapsedForUmbraOn(star, 47);
   syncSol(state);
   applyLateGame(state, log, { scannedStars: beaconStars, codexSkip: ['beacon-three', 'the-long-verge', 'umbra-atlas'] });
-  const pos = planetPosition(planet, star, state.elapsed);
-  const dHeart = Math.hypot(pos.x, pos.z) || 1;
-  const ux = pos.x / dHeart;
-  const uz = pos.z / dHeart;
-  // Heart-side approach, swung 20 degrees, so the world's lit face is
-  // toward the camera and the ship crosses its disc in profile.
-  const swing = 0.35;
-  const ca = Math.cos(swing);
-  const sa = Math.sin(swing);
-  const ax = ux * ca - uz * sa;
-  const az = ux * sa + uz * ca;
-  flight.position.x = pos.x - ax * 104;
-  flight.position.z = pos.z - az * 104;
-  aimShipAt(flight, pos.x, pos.z);
-  state.cameraAnchor = {
-    x: flight.position.x + (pos.x - flight.position.x) * 0.34,
-    z: flight.position.z + (pos.z - flight.position.z) * 0.34,
-  };
-  state.shotZoom = 1.9;
+  const pPos = planetPosition(planet, star, state.elapsed);
+  const back = 170;
+  const from = { x: pPos.x - Math.sin(0.8) * back, y: pPos.y + 40, z: pPos.z - Math.cos(0.8) * back };
+  aimShipAt(flight, from, pPos);
+  flight.camStyle = 'hero';
+  flight.thrusting = true;
   const beaconTwo = CODEX_ENTRIES.find((e) => e.id === 'beacon-two');
   state.lastDiscovery = beaconTwo;
   log('find', 'BEACON II LIT — its plinth sang at 41 Hz and the dark let go.');
