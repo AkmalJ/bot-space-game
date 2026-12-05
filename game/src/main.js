@@ -18,7 +18,7 @@ import { placeAnomalies } from './anomalies.js';
 import { freshLog, logLine, recordCodex } from './discoveryLog.js';
 import { CODEX_ENTRIES } from './codexEntries.js';
 import { buildFlightScene } from './flightScene.js';
-import { buildSurface2D, SURFACE_WIDTH } from './surfaceView.js';
+import { buildSurfaceScene } from './surfaceScene.js';
 import { ScanPulse } from './scanPulse.js';
 import { freshFlight, stepFlight, poseShipAndCamera } from './flightPhysics.js';
 import { drawChart } from './chartMap.js';
@@ -83,7 +83,6 @@ function discover(entryId) {
 
 // --- Rendering setup -------------------------------------------------------
 const flightCanvas = document.getElementById('gl');
-const surfCanvas = document.getElementById('surf');
 const chartCanvas = document.getElementById('chart');
 const hudRoot = document.getElementById('hud');
 const renderer = new THREE.WebGLRenderer({ canvas: flightCanvas, antialias: true });
@@ -92,17 +91,21 @@ renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
 // deepens the shadows across the flight scene.
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.12;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.5, 12000);
+const surfaceCamera = new THREE.PerspectiveCamera(55, 16 / 9, 0.5, 3000);
+// Layer 1 carries the sister world and the light that shines on it
+// alone, so its no-falloff shine never touches the landing site.
+surfaceCamera.layers.enable(1);
 const flightWorld = buildFlightScene(sector);
 const pulse = new ScanPulse(flightWorld.scene);
-const sctx = surfCanvas.getContext('2d');
 const input = createInput();
 const audio = createAudio();
 
 let surfaceWorld = null;
 let surfacePlanet = null;
-let roverX = 60;
-let roverFacing = 1;
+let roverHeading = 0;
 let searchProgress = 0;
 let activeSearchSite = null;
 
@@ -112,8 +115,8 @@ function resize() {
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  surfCanvas.width = w;
-  surfCanvas.height = h;
+  surfaceCamera.aspect = w / h;
+  surfaceCamera.updateProjectionMatrix();
   chartCanvas.width = w;
   chartCanvas.height = h;
 }
@@ -187,14 +190,13 @@ function land(planet) {
   surfacePlanet = planet;
   const pos = planetPosition(planet, starById.get(planet.starId), state.elapsed);
   state.surfaceInUmbra = isInUmbra(pos.x, pos.z, state.elapsed);
-  surfaceWorld = buildSurface2D(planet, cls, state.surfaceInUmbra);
+  surfaceWorld = buildSurfaceScene(planet, cls, state.surfaceInUmbra);
   state.mode = 'surface';
   state.landings += 1;
   state.landedPlanet = { name: planet.name, className: cls.name, hazard: cls.hazard };
   state.sitesTotal = planet.sites.length;
   state.sitesFound = planet.sites.filter((s) => s.found).length;
-  roverX = 60;
-  roverFacing = 1;
+  roverHeading = 0;
   log('land', `Down on ${planet.name} (${cls.name}) — ${state.surfaceInUmbra ? 'dark side; the sites are lit.' : 'lit side; the sites sleep.'}`);
   audio.land();
   if (state.surfaceInUmbra) discover('first-dark');
@@ -280,28 +282,32 @@ if (SHOT) {
   if (mode === 'chart') state.mode = 'chart';
   if (mode === 'surface' && state.pendingLanding) {
     const planet = planetById.get(state.pendingLanding.planetId);
+    // The log says the star-map chamber was already searched here —
+    // mark it before the world is built, so its label stands FOUND
+    // and the count on the info card tells the same story.
+    const chamber = planet.sites.find((s) => s.name.includes('star-map chamber'));
+    if (chamber) chamber.found = true;
     land(planet);
     // The staged landing is a dark-side landing whatever the clock at
     // the planet's exact position says — the frame's whole point is
     // the lit sites in the umbra.
     if (!state.surfaceInUmbra) {
       state.surfaceInUmbra = true;
-      surfaceWorld = buildSurface2D(planet, planetClassById(planet.classId), true);
+      surfaceWorld = buildSurfaceScene(planet, planetClassById(planet.classId), true);
     }
-    // The log says the star-map chamber was already searched here —
-    // make the world agree: its monument stands found, and the count
-    // on the info card tells the same story.
-    const chamber = surfaceWorld ? surfaceWorld.sites.find((s) => s.site.name.includes('star-map chamber')) : null;
-    if (chamber) {
-      chamber.site.found = true;
-      state.sitesFound = planet.sites.filter((s) => s.found).length;
-    }
-    // Compose the frame: the rover up the lamp-lit way from the
-    // plinth, lamp on the ruin — the moment before the search that
-    // lights Beacon III.
-    if (surfaceWorld && surfaceWorld.plinth) {
-      roverX = surfaceWorld.plinth.x - 165;
-      roverFacing = 1;
+    // Compose the frame: the rover halfway up the Processional Way,
+    // nose toward the shrine — close enough that the monument fills
+    // the middle distance, with way lamps, the ringed sister world
+    // and the eclipse stacked ahead of it.
+    const plinth = surfaceWorld ? surfaceWorld.siteObjects.find((o) => o.site.name.includes('beacon plinth')) : null;
+    if (plinth) {
+      const rover = surfaceWorld.rover;
+      rover.position.x += (plinth.holder.position.x - rover.position.x) * 0.52;
+      rover.position.z += (plinth.holder.position.z - rover.position.z) * 0.52;
+      const dx = plinth.holder.position.x - rover.position.x;
+      const dz = plinth.holder.position.z - rover.position.z;
+      roverHeading = Math.atan2(-dx, -dz);
+      rover.rotation.y = roverHeading;
     }
   }
 }
@@ -422,23 +428,44 @@ function frame(now) {
       if (state.track.length > 400) state.track.shift();
     }
   } else if (state.mode === 'surface' && surfaceWorld) {
-    // Rover driving: left and right along the one road there is.
+    const rover = surfaceWorld.rover;
     if (!state.shotMode) {
-      const speed = 58;
-      if (input.isHeld('right') || input.isHeld('thrust')) {
-        roverX += speed * dt;
-        roverFacing = 1;
+      if (input.isHeld('left')) roverHeading += 1.7 * dt;
+      if (input.isHeld('right')) roverHeading -= 1.7 * dt;
+      let drive = 0;
+      if (input.isHeld('thrust')) drive = 13;
+      if (input.isHeld('brake')) drive = -7;
+      if (drive !== 0) {
+        rover.position.x += -Math.sin(roverHeading) * drive * dt;
+        rover.position.z += -Math.cos(roverHeading) * drive * dt;
+        const rr = Math.hypot(rover.position.x, rover.position.z);
+        if (rr > 330) { rover.position.x *= 330 / rr; rover.position.z *= 330 / rr; }
       }
-      if (input.isHeld('left') || input.isHeld('brake')) {
-        roverX -= speed * dt;
-        roverFacing = -1;
-      }
-      roverX = Math.max(24, Math.min(SURFACE_WIDTH - 24, roverX));
     }
+    rover.position.y = surfaceWorld.groundLiftAt(rover.position.x, rover.position.z);
+    rover.rotation.y = roverHeading;
+    // The headlight rides at the rover's nose and aims down its heading.
+    const hl = surfaceWorld.headlight;
+    hl.position.set(
+      rover.position.x - Math.sin(roverHeading) * 1.2,
+      rover.position.y + 3.1,
+      rover.position.z - Math.cos(roverHeading) * 1.2
+    );
+    hl.target.position.set(
+      rover.position.x - Math.sin(roverHeading) * 26,
+      rover.position.y + 0.4,
+      rover.position.z - Math.cos(roverHeading) * 26
+    );
+    // The warm fill rides behind and above the rover, camera-side.
+    surfaceWorld.roverFill.position.set(
+      rover.position.x + Math.sin(roverHeading) * 7,
+      rover.position.y + 6.5,
+      rover.position.z + Math.cos(roverHeading) * 7
+    );
     // Searching.
     let nearSite = null;
-    for (const entry of surfaceWorld.sites) {
-      if (!entry.site.found && Math.abs(roverX - entry.x) < 34) nearSite = entry.site;
+    for (const entry of surfaceWorld.siteObjects) {
+      if (!entry.site.found && rover.position.distanceTo(entry.holder.position) < 17) nearSite = entry.site;
     }
     if (nearSite && input.isHeld('action')) {
       if (activeSearchSite !== nearSite) { activeSearchSite = nearSite; searchProgress = 0; }
@@ -454,6 +481,20 @@ function frame(now) {
     }
     state.resources.oxygen -= dt * (state.surfaceInUmbra ? 0.02 : 0.045);
     clampResources(state.resources);
+    // The camera rides low and close behind the rover — ground level,
+    // so the land, the way and the shrine carry real scale.
+    const camBack = {
+      x: rover.position.x + Math.sin(roverHeading) * 11 + Math.cos(roverHeading) * 7.5,
+      z: rover.position.z + Math.cos(roverHeading) * 11 - Math.sin(roverHeading) * 7.5,
+    };
+    surfaceCamera.position.x += (camBack.x - surfaceCamera.position.x) * 0.12;
+    surfaceCamera.position.z += (camBack.z - surfaceCamera.position.z) * 0.12;
+    surfaceCamera.position.y += ((rover.position.y + 5.4) - surfaceCamera.position.y) * 0.12;
+    surfaceCamera.lookAt(
+      rover.position.x - Math.sin(roverHeading) * 8,
+      rover.position.y + 2.3,
+      rover.position.z - Math.cos(roverHeading) * 8
+    );
     if (input.wasPressed('land')) takeOff();
   }
 
@@ -486,25 +527,14 @@ function frame(now) {
   const h = window.innerHeight;
   if (state.mode === 'chart') {
     flightCanvas.style.display = 'none';
-    surfCanvas.style.display = 'none';
     chartCanvas.style.display = 'block';
     drawChart(chartCanvas, state);
   } else if (state.mode === 'surface' && surfaceWorld) {
-    flightCanvas.style.display = 'none';
     chartCanvas.style.display = 'none';
-    surfCanvas.style.display = 'block';
-    surfaceWorld.draw(sctx, {
-      w,
-      h,
-      roverX,
-      facing: roverFacing,
-      snapCamera: state.shotMode,
-      search: activeSearchSite ? { site: activeSearchSite, progress: searchProgress / 1.2 } : null,
-      roverLight: state.bonuses.roverLight,
-    });
+    flightCanvas.style.display = 'block';
+    renderer.render(surfaceWorld.scene, surfaceCamera);
   } else {
     chartCanvas.style.display = 'none';
-    surfCanvas.style.display = 'none';
     flightCanvas.style.display = 'block';
     renderer.render(flightWorld.scene, camera);
   }

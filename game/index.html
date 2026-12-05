@@ -6,7 +6,7 @@
 <title>Umbra Verge — sail the eclipse, chart what the dark reveals</title>
 <style>
   html, body { margin: 0; padding: 0; background: #04060e; overflow: hidden; font-family: system-ui, 'Segoe UI', sans-serif; }
-  canvas#gl, canvas#surf, canvas#chart { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+  canvas#gl, canvas#chart { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
   #hud { position: fixed; inset: 0; pointer-events: none; color: #e8f2ff; }
   .hud-top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: stretch; gap: 18px; padding: 10px 16px; background: linear-gradient(180deg, rgba(4,8,18,0.88), rgba(4,8,18,0.55) 80%, transparent); }
   .hud-title { font-weight: 900; font-size: 24px; letter-spacing: 2px; color: #f2c14e; line-height: 1; align-self: center; text-shadow: 0 2px 0 #000; white-space: nowrap; }
@@ -48,7 +48,6 @@
 </head>
 <body>
 <canvas id="gl"></canvas>
-<canvas id="surf" style="display:none"></canvas>
 <canvas id="chart" style="display:none"></canvas>
 <div id="hud"></div>
 <script type="module" src="./src/main.js"></script>

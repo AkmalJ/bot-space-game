@@ -13,7 +13,7 @@ export function bannerFor(state) {
   const nearest = state.nearestPlanet;
   if (state.mode === 'chart') {
     return {
-      headline: 'THE CHART — PICK A ROUTE THE DARK CANNOT STARVE',
+      headline: 'THE CHART — PICK A ROUTE, STARVE THE DARK',
       sub: `Umbra sweeps the sector every 6 sols · lit = harvest · dark = ruins · penumbra = a trickle`,
     };
   }
