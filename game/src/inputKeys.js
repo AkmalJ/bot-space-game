@@ -16,6 +16,7 @@ export function createInput() {
     scan: ['KeyE'],
     land: ['KeyF'],
     chart: ['Tab'],
+    chartZoom: ['KeyZ'],
     station: ['KeyB'],
   };
   window.addEventListener('keydown', (e) => {

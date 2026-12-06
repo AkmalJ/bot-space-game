@@ -117,6 +117,26 @@ export function stageShot(name, ctx) {
     applyLateGame(state, log, { scannedStars: beaconStars, codexSkip: ['beacon-three', 'the-long-verge', 'umbra-atlas'] });
     const pos = planetPosition(beaconPlanets[2], beaconStars[2], state.elapsed);
     flight.position.set(pos.x - 300, 40, pos.z + 420);
+    // Style E stages the chart the way a captain actually reads it
+    // late in a voyage: zoomed into the waters being sailed — ship,
+    // the lit Beacon I astern and the dark Beacon III ahead — instead
+    // of the whole sector shrunk to fit one sheet.
+    if (state.chartStyle === 'E') {
+      state.chartFrame = {
+        x: (flight.position.x + beaconStars[2].x) / 2,
+        z: (flight.position.z + beaconStars[2].z) / 2,
+        zoom: 3.2,
+      };
+    }
+    // Style F is the middle framing: a gentle zoom that keeps the
+    // Heart itself on the sheet (lower left, anchoring the wedge)
+    // and most of the sector's systems in view, while the glyphs
+    // still grow by half. Its centre was solved from the staged
+    // positions: Heart (0,0), ship (1260,-1132), Beacon III's star
+    // (1669,-1543) all land in the open water between the panels.
+    if (state.chartStyle === 'F') {
+      state.chartFrame = { x: 1450, z: -850, zoom: 1.9 };
+    }
     return 'chart';
   }
 

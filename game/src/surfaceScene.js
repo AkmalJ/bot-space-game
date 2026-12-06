@@ -25,7 +25,7 @@ import { planetClassById } from './planetClasses.js';
 // noise alone reads as plastic; features at the rover's own scale are
 // what make it read as ground. Night landings keep the palette's dark
 // register — lamplight, not albedo, decides what reads bright.
-function paintGroundTexture(palette, seed) {
+function paintGroundTexture(palette, seed, rich = false) {
   const hex = (h) => {
     const n = parseInt(h.slice(1), 16);
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
@@ -326,7 +326,7 @@ function paintGroundTexture(palette, seed) {
       drawSpeck(cxp + rngRange(rng, -spread, spread), cyp + rngRange(rng, -spread, spread));
     }
   }
-  for (let i = 0; i < 20000; i++) {
+  for (let i = 0; i < (rich ? 34000 : 20000); i++) {
     drawSpeck(rng() * size, rng() * size);
   }
   // Calm dust veils: a few soft pale washes laid OVER the grit, so
@@ -536,7 +536,7 @@ function paintStrataTexture(palette, seed) {
   return tex;
 }
 
-function buildSiteStructure(kind, palette, rng) {
+function buildSiteStructure(kind, palette, rng, grand = false) {
   const group = new THREE.Group();
   const stoneTex = paintStoneTexture(kind.length * 31 + 7);
   // Obsidian masonry: near-black violet stone. In daylight it would
@@ -566,7 +566,7 @@ function buildSiteStructure(kind, palette, rng) {
     const glyphTex = new THREE.CanvasTexture(paintGlyphTexture(kind));
     const monolith = new THREE.Mesh(
       new THREE.BoxGeometry(2.4, 8.6, 0.9),
-      new THREE.MeshStandardMaterial({ color: 0x141a26, roughness: 0.6, emissive: 0xffffff, emissiveMap: glyphTex, emissiveIntensity: 1.6 })
+      new THREE.MeshStandardMaterial({ color: 0x141a26, roughness: 0.6, emissive: 0xffffff, emissiveMap: glyphTex, emissiveIntensity: grand ? 2.3 : 1.6 })
     );
     monolith.position.y = 3.7 + 4.3;
     group.add(monolith);
@@ -575,7 +575,7 @@ function buildSiteStructure(kind, palette, rng) {
     group.add(core);
     const pillar = new THREE.Mesh(
       new THREE.CylinderGeometry(1.5, 2.6, 60, 8, 1, true),
-      new THREE.MeshBasicMaterial({ color: 0x7ae8ff, transparent: true, opacity: 0.42, side: THREE.DoubleSide, depthWrite: false })
+      new THREE.MeshBasicMaterial({ color: 0x7ae8ff, transparent: true, opacity: grand ? 0.85 : 0.42, side: THREE.DoubleSide, depthWrite: false })
     );
     pillar.position.y = 38;
     group.add(pillar);
@@ -722,7 +722,15 @@ function paintSkyDomeTexture(palette, inUmbra) {
   return tex;
 }
 
-export function buildSurfaceScene(planet, planetClass, inUmbra) {
+export function buildSurfaceScene(planet, planetClass, inUmbra, style = 'A') {
+  // Surface style variants, compared as stills before one ships:
+  // 1 = the rover lit and framed as the hero, 2 = the way and the
+  // shrine burning brighter, 3 = a richer ground, 4 = a grander sky.
+  // 5 = the shipped combination of 1 + 2 (Akmal's pick, 2026-12-07).
+  const V1 = style === '1' || style === '5';
+  const V2 = style === '2' || style === '5' || style === '6';
+  const V3 = style === '3';
+  const V4 = style === '4';
   const scene = new THREE.Scene();
   const pal = planetClass.palette;
   scene.background = new THREE.Color(inUmbra ? '#05030d' : pal[0]);
@@ -827,18 +835,18 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
     const relief = 0.35 + 0.65 * Math.min(1, Math.max(0, (d - 40) / 100));
     return apron * relief * (fbm2(groundNoise, wx * 0.016 + 7, -wz * 0.016 + 2, 3) * 15 + fbm2(groundNoise, wx * 0.09, -wz * 0.09, 2) * 1.4 + fbm2(groundNoise, wx * 0.045 + 31, -wz * 0.045 + 17, 2) * 3.4 + ridge * ridge * 5.2) + apron * craterLiftAt(wx, -wz);
   };
-  const groundTex = paintGroundTexture(pal, planet.seed);
+  const groundTex = paintGroundTexture(pal, planet.seed, V3);
   const crackTex = paintCrackTexture(planet.seed);
   const groundMat = new THREE.MeshStandardMaterial({
     map: groundTex,
     bumpMap: groundTex,
-    bumpScale: 3.6,
+    bumpScale: V3 ? 4.6 : 3.6,
     vertexColors: true,
     roughness: 1,
     // The ley network: emissive cracks glowing up through the dirt.
     emissiveMap: crackTex,
     emissive: new THREE.Color(0x2fb9d8),
-    emissiveIntensity: inUmbra ? 0.85 : 0.25,
+    emissiveIntensity: inUmbra ? (V3 ? 1.2 : 0.85) : 0.25,
   });
   const ground = new THREE.Mesh(groundGeo, groundMat);
   ground.rotation.x = -Math.PI / 2;
@@ -915,8 +923,8 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
   // landmarks on the ring road.
   const haloTex = new THREE.CanvasTexture(paintGlowSprite('rgba(160,225,255,1)'));
   const spireMats = [
-    new THREE.MeshStandardMaterial({ color: 0x8a5fd0, emissive: 0x5a2ea6, emissiveIntensity: inUmbra ? 1.15 : 0.5, roughness: 0.25 }),
-    new THREE.MeshStandardMaterial({ color: 0x4fd8c8, emissive: 0x1d8a7a, emissiveIntensity: inUmbra ? 1.15 : 0.5, roughness: 0.25 }),
+    new THREE.MeshStandardMaterial({ color: 0x8a5fd0, emissive: 0x5a2ea6, emissiveIntensity: inUmbra ? (V2 ? 1.5 : 1.15) : 0.5, roughness: 0.25 }),
+    new THREE.MeshStandardMaterial({ color: 0x4fd8c8, emissive: 0x1d8a7a, emissiveIntensity: inUmbra ? (V2 ? 1.5 : 1.15) : 0.5, roughness: 0.25 }),
   ];
   const spireGeo = new THREE.OctahedronGeometry(1);
   const growCluster = (cx, cz, baseScale) => {
@@ -968,8 +976,9 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
   {
     const farRng = mulberry32(planet.seed * 911 + 7);
     const farMesaMat = new THREE.MeshStandardMaterial({ map: paintStrataTexture(pal, planet.seed + 5), roughness: 1, color: 0x4c425c });
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2 + rngRange(farRng, -0.22, 0.22);
+    const farCount = V4 ? 16 : 12;
+    for (let i = 0; i < farCount; i++) {
+      const a = (i / farCount) * Math.PI * 2 + rngRange(farRng, -0.22, 0.22);
       const r = rngRange(farRng, 480, 980);
       const h = rngRange(farRng, 45, 115);
       const mesa = new THREE.Mesh(new THREE.CylinderGeometry(rngRange(farRng, 42, 95), rngRange(farRng, 80, 150), h, 7), farMesaMat);
@@ -990,15 +999,16 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
     }
     // Stars come out in the umbra.
     const starGeo = new THREE.BufferGeometry();
-    const starPos = new Float32Array(420 * 3);
-    for (let i = 0; i < 420; i++) {
+    const starCount = V4 ? 640 : 420;
+    const starPos = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
       const v = new THREE.Vector3().randomDirection();
       v.y = Math.abs(v.y) * 0.9 + 0.08;
       v.multiplyScalar(640);
       starPos.set([v.x, v.y, v.z], i * 3);
     }
     starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
-    scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xcfe0ff, size: 2.2, sizeAttenuation: true, fog: false })));
+    scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xcfe0ff, size: V4 ? 2.6 : 2.2, sizeAttenuation: true, fog: false })));
   }
   // A ringed sister world ruling this sky — huge, low, banded, wearing
   // a cloud deck, an atmosphere rim and a dust ring system. Its face is
@@ -1010,10 +1020,10 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
   const skyClass = planetClassById(skyClasses[planet.seed % skyClasses.length]);
   const skySkin = paintPlanetTexture(skyClass, planet.seed + 41, 512);
   const skyPlanet = new THREE.Mesh(
-    new THREE.SphereGeometry(88, 40, 26),
+    new THREE.SphereGeometry(V4 ? 145 : 88, 40, 26),
     new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(skySkin.map), roughness: 0.85, metalness: 0, fog: false })
   );
-  skyPlanet.position.set(-235, 60, -475);
+  skyPlanet.position.set(V4 ? -200 : -235, V4 ? 74 : 60, V4 ? -425 : -475);
   skyPlanet.rotation.set(0, 2.1, 0.16);
   skyPlanet.layers.set(1);
   scene.add(skyPlanet);
@@ -1112,7 +1122,7 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
     const hx = Math.cos(a) * r;
     const hz = Math.sin(a) * r;
     holder.position.set(hx, groundLiftAt(hx, hz) - 0.55, hz);
-    holder.add(buildSiteStructure(site.name, pal, mulberry32(planet.seed + i * 77 + site.name.length)));
+    holder.add(buildSiteStructure(site.name, pal, mulberry32(planet.seed + i * 77 + site.name.length), V2));
     // The beacon shrine is monumental; scaled down a touch so the whole
     // monument — dais, monolith, core — fits a screenshot frame.
     if (site.name.includes('beacon plinth')) holder.scale.setScalar(0.7);
@@ -1150,7 +1160,7 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
   // of the way — the objective lights the ground around it.
   const beaconLightEntry = siteObjects.find((o) => o.site.name.includes('beacon plinth'));
   if (beaconLightEntry) {
-    const coreLight = new THREE.PointLight(0x7ae8ff, 60, 120, 1.8);
+    const coreLight = new THREE.PointLight(0x7ae8ff, V2 ? 130 : 60, 120, 1.8);
     coreLight.position.set(beaconLightEntry.holder.position.x, beaconLightEntry.holder.position.y + 10, beaconLightEntry.holder.position.z);
     scene.add(coreLight);
   }
@@ -1168,7 +1178,7 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
     const wperp = { x: -wdir.z, z: wdir.x };
     const wayStone = new THREE.MeshStandardMaterial({ color: 0x4a3860, roughness: 0.92, map: rockTex, bumpMap: rockTex, bumpScale: 2.0, emissive: 0x120a20 });
     const wayGlow = new THREE.MeshBasicMaterial({ color: 0x8ef7ff });
-    const runeStone = new THREE.MeshStandardMaterial({ color: 0x27333d, roughness: 0.85, emissive: 0x2fb9d8, emissiveIntensity: 0.55 });
+    const runeStone = new THREE.MeshStandardMaterial({ color: 0x27333d, roughness: 0.85, emissive: 0x2fb9d8, emissiveIntensity: V2 ? 0.95 : 0.55 });
     const slabGeo = new THREE.BoxGeometry(1.6, 1, 1.6);
     const steps = Math.floor((wayLen - 22) / 9.5);
     for (let s = 0; s <= steps; s++) {
@@ -1190,12 +1200,12 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
         // The lamp orb floats above its slab — no stem, no stick:
         // a point of light with a halo, hanging in the alien dark.
         if (!broken) {
-          const orb = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 10), wayGlow);
+          const orb = new THREE.Mesh(new THREE.SphereGeometry(V2 ? 0.45 : 0.3, 10, 10), wayGlow);
           orb.position.set(px, groundLiftAt(px, pz) + h + 1.5, pz);
           scene.add(orb);
-          const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, color: 0x9fe8ff, transparent: true, opacity: 0.34, depthWrite: false }));
+          const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, color: 0x9fe8ff, transparent: true, opacity: V2 ? 0.6 : 0.34, depthWrite: false }));
           halo.position.copy(orb.position);
-          halo.scale.set(2.6, 2.6, 1);
+          halo.scale.set(V2 ? 4.2 : 2.6, V2 ? 4.2 : 2.6, 1);
           scene.add(halo);
         }
       }
@@ -1274,14 +1284,14 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
   const rover = buildRover();
   rover.position.set(0, 0, 16);
   scene.add(rover);
-  const headlight = new THREE.SpotLight(0xfff2b0, inUmbra ? 300 : 90, 150, 0.5, 0.45, 1.2);
+  const headlight = new THREE.SpotLight(0xfff2b0, inUmbra ? (V1 ? 430 : 300) : 90, 150, 0.5, 0.45, 1.2);
   headlight.position.set(0, 4.4, 14);
   scene.add(headlight);
   scene.add(headlight.target);
   // A warm fill that rides behind the rover, so the machine the player
   // is driving reads as a machine — painted deck, gold hubs, lit eyes —
   // and not as a black cut-out against its own headlight pool.
-  const roverFill = new THREE.PointLight(0xffd9a0, 14, 30, 1.4);
+  const roverFill = new THREE.PointLight(0xffd9a0, V1 ? 27 : 14, V1 ? 42 : 30, 1.4);
   roverFill.position.set(0, 8, 26);
   scene.add(roverFill);
 

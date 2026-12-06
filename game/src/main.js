@@ -38,6 +38,8 @@ const anomalies = placeAnomalies(SEED, sector.stars);
 
 const state = {
   mode: 'flight',
+  chartStyle: params.get('chartstyle') || 'C',
+  surfaceStyle: params.get('surfstyle') || '6',
   elapsed: 0,
   sol: 1,
   sector,
@@ -194,7 +196,7 @@ function land(planet) {
   surfacePlanet = planet;
   const pos = planetPosition(planet, starById.get(planet.starId), state.elapsed);
   state.surfaceInUmbra = isInUmbra(pos.x, pos.z, state.elapsed);
-  surfaceWorld = buildSurfaceScene(planet, cls, state.surfaceInUmbra);
+  surfaceWorld = buildSurfaceScene(planet, cls, state.surfaceInUmbra, state.surfaceStyle);
   state.mode = 'surface';
   state.landings += 1;
   state.landedPlanet = { name: planet.name, className: cls.name, hazard: cls.hazard };
@@ -297,7 +299,7 @@ if (SHOT) {
     // the lit sites in the umbra.
     if (!state.surfaceInUmbra) {
       state.surfaceInUmbra = true;
-      surfaceWorld = buildSurfaceScene(planet, planetClassById(planet.classId), true);
+      surfaceWorld = buildSurfaceScene(planet, planetClassById(planet.classId), true, state.surfaceStyle);
     }
     // Compose the frame: the rover halfway up the Processional Way,
     // nose toward the shrine — close enough that the monument fills
@@ -509,19 +511,22 @@ function frame(now) {
     // The camera rides behind the rover — low enough that the land,
     // the way and the shrine carry real scale, wide enough that the
     // plain, the skyline and the sky share the frame with the rover.
+    const heroCam = state.surfaceStyle === '1' || state.surfaceStyle === '5';
+    const wideCam = state.surfaceStyle === '6';
     const camBack = {
-      x: rover.position.x + Math.sin(roverHeading) * 12.2 + Math.cos(roverHeading) * 7.6,
-      z: rover.position.z + Math.cos(roverHeading) * 12.2 - Math.sin(roverHeading) * 7.6,
+      x: rover.position.x + Math.sin(roverHeading) * (heroCam ? 10.4 : wideCam ? 19.5 : 12.2) + Math.cos(roverHeading) * (heroCam ? 6.2 : wideCam ? 11.5 : 7.6),
+      z: rover.position.z + Math.cos(roverHeading) * (heroCam ? 10.4 : wideCam ? 19.5 : 12.2) - Math.sin(roverHeading) * (heroCam ? 6.2 : wideCam ? 11.5 : 7.6),
     };
     surfaceCamera.position.x += (camBack.x - surfaceCamera.position.x) * 0.12;
     surfaceCamera.position.z += (camBack.z - surfaceCamera.position.z) * 0.12;
-    const camYTarget = rover.position.y + 6.1;
-    const lookY = rover.position.y + 2.6;
+    const camYTarget = rover.position.y + (heroCam ? 4.7 : wideCam ? 9.8 : 6.1);
+    const lookY = rover.position.y + (heroCam ? 2.2 : wideCam ? 3.4 : 2.6);
     surfaceCamera.position.y += (camYTarget - surfaceCamera.position.y) * 0.12;
+    const lookAhead = wideCam ? 13 : 8;
     surfaceCamera.lookAt(
-      rover.position.x - Math.sin(roverHeading) * 8,
+      rover.position.x - Math.sin(roverHeading) * lookAhead,
       lookY,
-      rover.position.z - Math.cos(roverHeading) * 8
+      rover.position.z - Math.cos(roverHeading) * lookAhead
     );
     if (input.wasPressed('land')) takeOff();
   }
@@ -529,6 +534,14 @@ function frame(now) {
   if (input.wasPressed('chart') && state.mode !== 'surface') {
     state.mode = state.mode === 'chart' ? 'flight' : 'chart';
     if (state.mode === 'chart') discover('umbra-atlas');
+  }
+  // Z on the chart zooms into the waters around the ship; Z again
+  // pulls back to the whole sector. The staged chart shot is framed
+  // through this same view, so the screenshot shows a real stance.
+  if (input.wasPressed('chartZoom') && state.mode === 'chart') {
+    state.chartFrame = state.chartFrame
+      ? null
+      : { x: state.flight.position.x, z: state.flight.position.z, zoom: 2.2 };
   }
   // Number keys buy upgrades when the station is near.
   const stationPos = flightWorld.station.position;

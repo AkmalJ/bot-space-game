@@ -13,29 +13,32 @@
   .hud-resources { display: flex; gap: 13px; flex: 1; align-items: center; }
   .hud-resources > :not(:first-child) { border-left: 1px solid rgba(140,180,240,0.18); padding-left: 13px; }
   .res { display: flex; align-items: center; gap: 6px; }
-  .res-label { font-size: 11.5px; font-weight: 800; letter-spacing: 1px; color: #aebadd; white-space: nowrap; }
-  .res-bar { width: 60px; height: 10px; background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.25); }
+  .res-label { font-size: 12.5px; font-weight: 800; letter-spacing: 1px; color: #aebadd; white-space: nowrap; }
+  .res-bar { width: 64px; height: 11px; background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.25); }
   .res-fill { height: 100%; }
-  .res-value { font-size: 17px; font-weight: 900; min-width: 24px; font-variant-numeric: tabular-nums; }
-  .res-value.big { font-size: 17px; color: #fff; }
+  .res-value { font-size: 19px; font-weight: 900; min-width: 24px; font-variant-numeric: tabular-nums; }
+  .res-value.big { font-size: 19px; color: #fff; }
   .hud-sol { font-size: 22px; font-weight: 900; text-align: right; line-height: 1; white-space: nowrap; }
   .hud-clock { font-size: 12px; font-weight: 800; letter-spacing: 2px; color: #8ef7ff; margin-top: 3px; }
   .hud-banner { position: absolute; top: 72px; left: 50%; transform: translateX(-50%); text-align: center; background: rgba(5,9,20,0.82); border: 1.5px solid rgba(242,193,78,0.75); padding: 9px 24px 10px; max-width: 724px; }
   .banner-head { font-size: 23px; font-weight: 900; letter-spacing: 0.6px; color: #ffe9a8; white-space: nowrap; }
   .banner-sub { font-size: 14px; font-weight: 600; color: #cfe0f5; margin-top: 2px; }
-  .hud-left, .hud-right { position: absolute; top: 152px; width: 264px; background: rgba(5,9,20,0.87); border: 1px solid rgba(140,180,240,0.4); padding: 11px 13px; font-size: 13px; line-height: 1.5; box-sizing: border-box; }
+  .hud-left, .hud-right { position: absolute; top: 152px; width: 272px; background: rgba(5,9,20,0.87); border: 1px solid rgba(140,180,240,0.4); padding: 11px 13px; font-size: 13.5px; line-height: 1.5; box-sizing: border-box; }
   .hud-left { left: 14px; }
   .hud-right { right: 14px; }
-  .panel-title { font-size: 12.5px; font-weight: 900; letter-spacing: 1.6px; color: #f2c14e; margin-bottom: 7px; border-bottom: 1px solid rgba(242,193,78,0.25); padding-bottom: 5px; }
-  .beacon-row { display: flex; align-items: center; gap: 8px; margin: 2px 0; font-weight: 800; font-size: 12.5px; letter-spacing: 0.6px; }
-  .beacon-row .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .panel-title { font-size: 13.5px; font-weight: 900; letter-spacing: 1.6px; color: #f2c14e; margin-bottom: 7px; border-bottom: 1px solid rgba(242,193,78,0.25); padding-bottom: 5px; }
+  .beacon-row { display: flex; align-items: center; gap: 8px; margin: 2px 0; font-weight: 800; font-size: 13.5px; letter-spacing: 0.6px; }
+  .beacon-row .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
   .beacon-row.on { color: #aef4ff; }
   .beacon-row.on .dot { background: #8ef7ff; box-shadow: 0 0 7px #8ef7ff; }
   .beacon-row.off { color: #7787a5; }
   .beacon-row.off .dot { background: #44506a; }
-  .voyage-line { margin-top: 4px; color: #cfe0f5; font-size: 12px; white-space: nowrap; }
-  .voyage-controls { margin-top: 9px; font-size: 11.5px; color: #a9bce0; line-height: 1.55; border-top: 1px solid rgba(140,180,240,0.2); padding-top: 7px; }
-  .log-line { margin-bottom: 5px; color: #dfe9f7; font-size: 12.5px; line-height: 1.45; }
+  .voyage-line { margin-top: 4px; color: #cfe0f5; font-size: 13px; white-space: nowrap; }
+  .voyage-line b { color: #ffffff; }
+  .voyage-umbra { margin-top: 6px; font-size: 12.5px; font-weight: 800; letter-spacing: 0.5px; color: #8ef7ff; white-space: nowrap; }
+  .voyage-umbra b { color: #ffe9a8; }
+  .voyage-controls { margin-top: 9px; font-size: 12px; color: #a9bce0; line-height: 1.55; border-top: 1px solid rgba(140,180,240,0.2); padding-top: 7px; }
+  .log-line { margin-bottom: 5px; color: #dfe9f7; font-size: 13px; line-height: 1.45; }
   .log-sol { color: #f2c14e; font-weight: 800; font-size: 11px; }
   .hud-bottom { position: absolute; left: 0; right: 0; bottom: 0; }
   .info-card { margin: 0 14px; background: rgba(5,9,20,0.85); border: 1px solid rgba(242,193,78,0.55); border-left: 6px solid #f2c14e; padding: 9px 14px; font-size: 14px; line-height: 1.45; color: #e8f2ff; }
