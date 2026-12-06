@@ -14,7 +14,7 @@ export function bannerFor(state) {
   if (state.mode === 'chart') {
     return {
       headline: 'THE CHART — PICK A ROUTE, STARVE THE DARK',
-      sub: `Umbra sweeps the sector every 6 sols · lit = harvest · dark = ruins · penumbra = a trickle`,
+      sub: `Umbra sweeps every 6 sols · lit = harvest · dark = ruins · penumbra = trickle`,
     };
   }
   if (state.mode === 'surface') {

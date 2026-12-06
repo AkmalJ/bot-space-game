@@ -41,7 +41,7 @@ export function renderHud(root, state) {
       <div class="voyage-line">CODEX <b>${state.log.codexFound.length}/${SPEC.codexEntries}</b> · SCANNED <b>${state.scanned.size}/${SPEC.planetCount}</b></div>
       <div class="voyage-line">LANDED <b>${state.landings}</b> · SITES <b>${state.sitesFoundTotal}</b> · ANOMALIES <b>${state.anomaliesVisited}/12</b></div>
       <div class="voyage-line">SECTOR <b>${state.currentSector + 1} OF 9</b> · SPEED <b>${Math.round(state.flight.speed)}</b></div>
-      <div class="voyage-controls">W THRUST · S BRAKE · A/D TURN · E SCAN · F LAND · TAB CHART · SPACE SAILS / SEARCH</div>
+      <div class="voyage-controls">W THRUST · S BRAKE · A/D TURN · E SCAN<br>F LAND · TAB CHART · SPACE SAILS / SEARCH</div>
     </div>
     <div class="hud-right">
       <div class="panel-title">SHIP'S LOG — WHAT WAS FOUND</div>

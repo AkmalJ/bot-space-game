@@ -16,18 +16,16 @@ import { makeTextSprite } from './flightScene.js';
 import { paintPlanetTexture, paintGlowSprite, paintStarTexture, paintCloudTexture } from './planetTextures.js';
 import { planetClassById } from './planetClasses.js';
 
-// The ground skin: the class palette run through the same Perlin field
-// the planet wears from orbit — mottled, speckled, patched with maria.
-// Night landings keep the palette's own dark register; nothing here
-// lifts it toward daylight.
+// The ground skin: real regolith, built in layers the way a planet's
+// surface actually reads — a Perlin base in the class palette, then
+// maria patches and dust drifts laid soft over it, then the hard detail
+// a rover's headlight rakes across: craters with a lit rim and a
+// shadowed bowl, hundreds of embedded pebbles each with its own
+// highlight, hairline fractures, and fine grain over everything. Flat
+// noise alone reads as plastic; features at the rover's own scale are
+// what make it read as ground. Night landings keep the palette's dark
+// register — lamplight, not albedo, decides what reads bright.
 function paintGroundTexture(palette, seed) {
-  const size = 512;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  const img = ctx.createImageData(size, size);
-  const noise = makeNoise2D(seed * 613 + 11);
   const hex = (h) => {
     const n = parseInt(h.slice(1), 16);
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
@@ -36,36 +34,334 @@ function paintGroundTexture(palette, seed) {
   const cMid = hex(palette[1]);
   const cLight = hex(palette[2]);
   const cPale = hex(palette[3]);
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const idx = (y * size + x) * 4;
-      const n = fbm2(noise, (x / size) * 7, (y / size) * 7, 4);
-      const t = Math.min(1, Math.max(0, n * 1.6 + 0.5));
+  const rgba = (rgb, a) => `rgba(${rgb[0] | 0},${rgb[1] | 0},${rgb[2] | 0},${a})`;
+  const mix = (a, b, t) => a.map((c, i) => c + (b[i] - c) * t);
+  const shade = (rgb, f) => rgb.map((c) => Math.max(0, Math.min(255, c * f)));
+
+  // Layer 1: the Perlin base at 512, exactly as the orbit skin reads.
+  const baseSize = 512;
+  const base = document.createElement('canvas');
+  base.width = baseSize;
+  base.height = baseSize;
+  const bctx = base.getContext('2d');
+  const img = bctx.createImageData(baseSize, baseSize);
+  const noise = makeNoise2D(seed * 613 + 11);
+  for (let y = 0; y < baseSize; y++) {
+    for (let x = 0; x < baseSize; x++) {
+      const idx = (y * baseSize + x) * 4;
+      const n = fbm2(noise, (x / baseSize) * 7, (y / baseSize) * 7, 4);
+      const t = Math.min(1, Math.max(0, n * 1.95 + 0.5));
       let rgb = t < 0.5
         ? cDark.map((c, i) => c + (cMid[i] - c) * t * 2)
         : cMid.map((c, i) => c + (cLight[i] - c) * (t - 0.5) * 2);
-      const patch = fbm2(noise, (x / size) * 3 + 9, (y / size) * 3 + 4, 3);
-      if (patch > 0.3) rgb = rgb.map((c, i) => c + (cPale[i] - c) * Math.min(0.5, (patch - 0.3) * 1.4));
-      // Night register: every tone pulled a third of the way back
-      // toward the palette's own black, so lamplight — not albedo —
-      // decides what reads bright.
-      rgb = rgb.map((c, i) => c * 0.66 + cDark[i] * 0.34);
-      const grain = fbm2(noise, (x / size) * 40, (y / size) * 40, 2) * 26;
-      // Pebble speckle: single dark and light stones across the dirt,
-      // so the ground has grain at the rover's own scale.
-      const speck = fbm2(noise, (x / size) * 90 + 31, (y / size) * 90 + 7, 1);
-      if (speck > 0.34) rgb = rgb.map((c) => c * 0.66);
-      else if (speck < -0.34) rgb = rgb.map((c) => Math.min(255, c * 1.35));
+      const patch = fbm2(noise, (x / baseSize) * 3 + 9, (y / baseSize) * 3 + 4, 3);
+      if (patch > 0.24) rgb = rgb.map((c, i) => c + (cPale[i] - c) * Math.min(0.55, (patch - 0.24) * 1.5));
+      rgb = rgb.map((c, i) => c * 0.58 + cDark[i] * 0.42);
+      const grain = fbm2(noise, (x / baseSize) * 40, (y / baseSize) * 40, 2) * 26;
       img.data[idx] = Math.max(0, Math.min(255, rgb[0] + grain));
       img.data[idx + 1] = Math.max(0, Math.min(255, rgb[1] + grain));
       img.data[idx + 2] = Math.max(0, Math.min(255, rgb[2] + grain));
       img.data[idx + 3] = 255;
     }
   }
-  ctx.putImageData(img, 0, 0);
+  bctx.putImageData(img, 0, 0);
+
+  // Layer 2: features at 1024. Everything wraps (drawn again at ±size
+  // offsets when near an edge) so the tiled ground never shows a cut
+  // crater or a hard seam feature.
+  const size = 1024;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(base, 0, 0, size, size);
+  const rng = mulberry32(seed * 1297 + 41);
+  const wrapped = (x, y, margin, draw) => {
+    for (const ox of [0, -size, size]) {
+      for (const oy of [0, -size, size]) {
+        if (ox === 0 && oy === 0) { draw(x, y); continue; }
+        if (Math.abs(x + ox) < size + margin && Math.abs(y + oy) < size + margin
+          && x + ox > -margin && y + oy > -margin) draw(x + ox, y + oy);
+      }
+    }
+  };
+
+  // Maria: broad soft patches, dark basalt and pale dust seas.
+  for (let i = 0; i < 26; i++) {
+    const x = rng() * size;
+    const y = rng() * size;
+    const r = rngRange(rng, 90, 260);
+    const tone = rng() < 0.55 ? shade(cDark, 0.8) : mix(cMid, cPale, 0.35);
+    wrapped(x, y, r, (dx, dy) => {
+      const g = ctx.createRadialGradient(dx, dy, r * 0.1, dx, dy, r);
+      g.addColorStop(0, rgba(tone, 0.23));
+      g.addColorStop(1, rgba(tone, 0));
+      ctx.fillStyle = g;
+      ctx.fillRect(dx - r, dy - r, r * 2, r * 2);
+    });
+  }
+  // Hue weather: a few maria tinted rust and slate, so the field is
+  // not one monochrome plum — real ground varies in kind, not just in
+  // brightness.
+  for (const [tint, count] of [[[122, 84, 62], 8], [[84, 96, 122], 8]]) {
+    for (let i = 0; i < count; i++) {
+      const x = rng() * size;
+      const y = rng() * size;
+      const r = rngRange(rng, 70, 190);
+      const tone = mix(cMid, tint, 0.38);
+      wrapped(x, y, r, (dx, dy) => {
+        const g = ctx.createRadialGradient(dx, dy, r * 0.1, dx, dy, r);
+        g.addColorStop(0, rgba(tone, 0.13));
+        g.addColorStop(1, rgba(tone, 0));
+        ctx.fillStyle = g;
+        ctx.fillRect(dx - r, dy - r, r * 2, r * 2);
+      });
+    }
+  }
+  // Dust drifts: wind-combed pale streaks lying over the dark.
+  for (let i = 0; i < 42; i++) {
+    const x = rng() * size;
+    const y = rng() * size;
+    const len = rngRange(rng, 40, 130);
+    const rot = rng() * Math.PI;
+    wrapped(x, y, len, (dx, dy) => {
+      ctx.save();
+      ctx.translate(dx, dy);
+      ctx.rotate(rot);
+      const g = ctx.createRadialGradient(0, 0, 1, 0, 0, len);
+      g.addColorStop(0, rgba(mix(cLight, cPale, 0.4), 0.14));
+      g.addColorStop(1, rgba(cPale, 0));
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, len, len * 0.16, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    });
+  }
+  // Craters: shadowed bowl, lit rim on the light side, a few with
+  // ejecta rays. The single strongest "this is a planet" cue there is.
+  for (let i = 0; i < 64; i++) {
+    const x = rng() * size;
+    const y = rng() * size;
+    const r = rngRange(rng, 7, 54) * (rng() < 0.2 ? 2.1 : 1);
+    wrapped(x, y, r * 2, (dx, dy) => {
+      // The ejecta blanket: a pale apron of thrown dust around the
+      // crater — on dark regolith the blanket is what the eye finds.
+      const eg = ctx.createRadialGradient(dx, dy, r * 0.4, dx, dy, r * 2.1);
+      eg.addColorStop(0, rgba(mix(cMid, cPale, 0.3), 0.15));
+      eg.addColorStop(1, rgba(cPale, 0));
+      ctx.fillStyle = eg;
+      ctx.fillRect(dx - r * 2.1, dy - r * 2.1, r * 4.2, r * 4.2);
+      ctx.fillStyle = rgba(shade(cDark, 0.48), 0.72);
+      ctx.beginPath();
+      ctx.arc(dx, dy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = rgba(shade(cDark, 0.38), 0.6);
+      ctx.beginPath();
+      ctx.arc(dx, dy + r * 0.1, r * 0.78, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = rgba(mix(cLight, cPale, 0.5), 0.8);
+      ctx.lineWidth = Math.max(1.2, r * 0.14);
+      ctx.beginPath();
+      ctx.arc(dx, dy, r * 0.94, Math.PI * 1.05, Math.PI * 1.75);
+      ctx.stroke();
+      ctx.strokeStyle = rgba(shade(cDark, 0.5), 0.55);
+      ctx.beginPath();
+      ctx.arc(dx, dy, r * 0.94, Math.PI * 0.08, Math.PI * 0.62);
+      ctx.stroke();
+      if (r > 20 && rng() < 0.6) {
+        ctx.fillStyle = rgba(shade(cDark, 0.6), 0.5);
+        ctx.beginPath();
+        ctx.arc(dx, dy, r * 0.16, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (r > 26 && rng() < 0.5) {
+        ctx.strokeStyle = rgba(mix(cMid, cPale, 0.3), 0.16);
+        ctx.lineWidth = 2;
+        for (let ray = 0; ray < 7; ray++) {
+          const a = rng() * Math.PI * 2;
+          const rl = r * rngRange(rng, 1.3, 2.3);
+          ctx.beginPath();
+          ctx.moveTo(dx + Math.cos(a) * r, dy + Math.sin(a) * r);
+          ctx.lineTo(dx + Math.cos(a) * rl, dy + Math.sin(a) * rl);
+          ctx.stroke();
+        }
+      }
+      // Satellite craters: small later impacts clustered on the rim,
+      // the way real crater fields age.
+      if (r > 15 && rng() < 0.55) {
+        const sats = 2 + Math.floor(rng() * 3);
+        for (let sIdx = 0; sIdx < sats; sIdx++) {
+          const sa = rng() * Math.PI * 2;
+          const sd = r * rngRange(rng, 0.85, 1.35);
+          const sr = r * rngRange(rng, 0.13, 0.3);
+          const sx = dx + Math.cos(sa) * sd;
+          const sy = dy + Math.sin(sa) * sd;
+          ctx.fillStyle = rgba(shade(cDark, 0.5), 0.55);
+          ctx.beginPath();
+          ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = rgba(mix(cLight, cPale, 0.5), 0.55);
+          ctx.lineWidth = Math.max(1, sr * 0.16);
+          ctx.beginPath();
+          ctx.arc(sx, sy, sr * 0.92, Math.PI * 1.05, Math.PI * 1.75);
+          ctx.stroke();
+        }
+      }
+    });
+  }
+  // Hairline fractures in the dirt itself — dark, unglowing, distinct
+  // from the ley network that shines through them.
+  ctx.strokeStyle = rgba(shade(cDark, 0.45), 0.5);
+  for (let i = 0; i < 26; i++) {
+    let x = rng() * size;
+    let y = rng() * size;
+    let a = rng() * Math.PI * 2;
+    ctx.lineWidth = rngRange(rng, 0.7, 1.4);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    const steps = 4 + Math.floor(rng() * 6);
+    for (let s = 0; s < steps; s++) {
+      a += rngRange(rng, -0.5, 0.5);
+      x += Math.cos(a) * rngRange(rng, 8, 22);
+      y += Math.sin(a) * rngRange(rng, 8, 22);
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+  // Gravel fields: patches where the ground changes KIND — a darkened
+  // bed packed with small stones — set against the smoother dust
+  // between them. Uniform texture reads as noise; a field of distinct
+  // ground types reads as a place.
+  for (let i = 0; i < 34; i++) {
+    const x = rng() * size;
+    const y = rng() * size;
+    const r = rngRange(rng, 24, 70);
+    wrapped(x, y, r, (dx, dy) => {
+      const g = ctx.createRadialGradient(dx, dy, r * 0.15, dx, dy, r);
+      g.addColorStop(0, rgba(shade(cDark, 0.7), 0.34));
+      g.addColorStop(1, rgba(cDark, 0));
+      ctx.fillStyle = g;
+      ctx.fillRect(dx - r, dy - r, r * 2, r * 2);
+    });
+    const stones = 40 + Math.floor(rng() * 50);
+    for (let sIdx = 0; sIdx < stones; sIdx++) {
+      const a = rng() * Math.PI * 2;
+      const d = Math.pow(rng(), 0.6) * r;
+      const sx = x + Math.cos(a) * d;
+      const sy = y + Math.sin(a) * d * 0.85;
+      const sr = rngRange(rng, 1.5, 4.2);
+      const pale = rng() < 0.45;
+      ctx.fillStyle = pale ? rgba(mix(cLight, cPale, 0.4), rngRange(rng, 0.5, 0.9)) : rgba(shade(cDark, 0.45), rngRange(rng, 0.5, 0.9));
+      ctx.beginPath();
+      ctx.ellipse(sx, sy, sr, sr * 0.74, a, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  // Stones at the scale the camera actually resolves — half a unit to
+  // two and a half — drawn as jittered rock polygons with a contact
+  // shadow and one lit facet, clustered into rocky fields the way
+  // ejecta and scree actually gather. (An earlier pass drew them at
+  // 1–3 px: at this tiling that is dust, and dust is invisible.)
+  const drawStone = (x, y, r) => {
+    ctx.fillStyle = rgba(shade(cDark, 0.5), 0.4);
+    ctx.beginPath();
+    ctx.ellipse(x + r * 0.14, y + r * 0.3, r * 1.05, r * 0.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Full value separation: a stone is either basalt-dark or
+    // dust-pale — mid-tone stones on mid-tone dirt are invisible.
+    const darkStone = rng() < 0.55;
+    const tone = darkStone ? shade(cDark, rngRange(rng, 0.8, 1.15)) : mix(cLight, cPale, rngRange(rng, 0.25, 0.6));
+    const pts = [];
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2;
+      const rr = r * rngRange(rng, 0.72, 1.08);
+      pts.push([x + Math.cos(a) * rr, y + Math.sin(a) * rr * 0.78]);
+    }
+    ctx.fillStyle = rgba(tone, 0.95);
+    ctx.beginPath();
+    pts.forEach(([px, py], k) => (k === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = rgba(darkStone ? mix(tone, cPale, 0.55) : shade(tone, 0.55), 0.75);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(pts[4][0], pts[4][1]);
+    ctx.lineTo(pts[5][0], pts[5][1]);
+    ctx.closePath();
+    ctx.fill();
+  };
+  for (let c = 0; c < 26; c++) {
+    const cxp = rng() * size;
+    const cyp = rng() * size;
+    const spread = rngRange(rng, 18, 52);
+    const count = 6 + Math.floor(rng() * 12);
+    for (let i = 0; i < count; i++) {
+      drawStone(cxp + rngRange(rng, -spread, spread), cyp + rngRange(rng, -spread, spread) * 0.8, rngRange(rng, 4, 20));
+    }
+  }
+  for (let i = 0; i < 240; i++) {
+    drawStone(rng() * size, rng() * size, rngRange(rng, 3, 14));
+  }
+  // Heavy grit over everything: tens of thousands of hard specks at
+  // full value separation — the micro-contrast that keeps the ground
+  // from melting into smooth shade under the lamps. Soft speckle at
+  // low alpha was tried; the renderer eats it. This does not ask
+  // permission.
+  const drawSpeck = (x, y) => {
+    const light = rng() < 0.5;
+    ctx.fillStyle = light ? rgba(cPale, rngRange(rng, 0.25, 0.6)) : rgba(shade(cDark, 0.4), rngRange(rng, 0.25, 0.62));
+    const s = rng() < 0.16 ? 2 : 1;
+    ctx.fillRect(x, y, s, s);
+  };
+  // Most grit gathers in drifts and spills; the rest falls evenly.
+  // Evenly sprinkled grit reads as decoration — gathered grit reads
+  // as ground that has been somewhere.
+  for (let c = 0; c < 110; c++) {
+    const cxp = rng() * size;
+    const cyp = rng() * size;
+    const spread = rngRange(rng, 6, 30);
+    const count = 60 + Math.floor(rng() * 130);
+    for (let i = 0; i < count; i++) {
+      drawSpeck(cxp + rngRange(rng, -spread, spread), cyp + rngRange(rng, -spread, spread));
+    }
+  }
+  for (let i = 0; i < 20000; i++) {
+    drawSpeck(rng() * size, rng() * size);
+  }
+  // Calm dust veils: a few soft pale washes laid OVER the grit, so
+  // some ground stays smooth — the contrast between worked ground and
+  // calm ground is what makes either of them read.
+  for (let i = 0; i < 10; i++) {
+    const x = rng() * size;
+    const y = rng() * size;
+    const r = rngRange(rng, 60, 150);
+    wrapped(x, y, r, (dx, dy) => {
+      const g = ctx.createRadialGradient(dx, dy, r * 0.1, dx, dy, r);
+      g.addColorStop(0, rgba(mix(cMid, cLight, 0.4), 0.11));
+      g.addColorStop(1, rgba(cLight, 0));
+      ctx.fillStyle = g;
+      ctx.fillRect(dx - r, dy - r, r * 2, r * 2);
+    });
+  }
+  // Scratches and drag marks: short hard strokes, same two values.
+  for (let i = 0; i < 2400; i++) {
+    const x = rng() * size;
+    const y = rng() * size;
+    const a = rng() * Math.PI * 2;
+    const len = rngRange(rng, 3, 9);
+    ctx.strokeStyle = rng() < 0.5 ? rgba(cPale, rngRange(rng, 0.15, 0.4)) : rgba(shade(cDark, 0.4), rngRange(rng, 0.18, 0.45));
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
+    ctx.stroke();
+  }
+
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(7, 7);
+  tex.repeat.set(5, 5);
+  tex.anisotropy = 4;
   return tex;
 }
 
@@ -107,7 +403,7 @@ function paintCrackTexture(seed) {
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(7, 7);
+  tex.repeat.set(5, 5);
   return tex;
 }
 
@@ -367,15 +663,81 @@ function buildSiteStructure(kind, palette, rng) {
   return group;
 }
 
+// The sky dome: a painted gradient shell — near-black zenith, a dusky
+// band at the horizon, star speckle — whose only job is to give the
+// land a line to meet. An earlier dome failed by lifting the horizon
+// toward lavender; this one keeps every stop in the night register and
+// lets the silhouettes (mesas, the far plain, the sister world) draw
+// the horizon, not the paint.
+function paintSkyDomeTexture(palette, inUmbra) {
+  const w = 1024;
+  const h = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  const hex = (hh) => {
+    const n = parseInt(hh.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  };
+  const css = (rgb) => `rgb(${rgb[0] | 0},${rgb[1] | 0},${rgb[2] | 0})`;
+  const mix = (a, b, t) => a.map((c, i) => c + (b[i] - c) * t);
+  const horizon = inUmbra ? [19, 11, 34] : mix(hex(palette[1]), [16, 10, 28], 0.55);
+  const g = ctx.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, '#020109');
+  g.addColorStop(0.34, '#060313');
+  g.addColorStop(0.485, css(horizon));
+  g.addColorStop(0.53, '#0a0616');
+  g.addColorStop(1, '#030209');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+  const rng = mulberry32(4242);
+  // Nebula smudges high in the sky, kept faint.
+  for (const [hue, a] of [['106,79,208', 0.05], ['176,74,122', 0.04], ['29,138,150', 0.04]]) {
+    for (let i = 0; i < 3; i++) {
+      const nx = rng() * w;
+      const ny = rng() * h * 0.34;
+      const nr = 90 + rng() * 170;
+      const neb = ctx.createRadialGradient(nx, ny, 4, nx, ny, nr);
+      neb.addColorStop(0, `rgba(${hue},${a})`);
+      neb.addColorStop(1, `rgba(${hue},0)`);
+      ctx.fillStyle = neb;
+      ctx.fillRect(nx - nr, ny - nr, nr * 2, nr * 2);
+    }
+  }
+  // Stars: dense overhead, thinning into the horizon murk.
+  for (let i = 0; i < 850; i++) {
+    const sx = rng() * w;
+    const sy = Math.pow(rng(), 1.35) * h * 0.52;
+    const fade = 1 - sy / (h * 0.55);
+    ctx.fillStyle = `rgba(225,235,255,${(0.14 + rng() * 0.6) * fade})`;
+    const s = rng() < 0.06 ? 2 : 1;
+    ctx.fillRect(sx, sy, s, s);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  // SRGB, or the renderer gamma-lifts the whole dome into exactly the
+  // lavender wash this painter exists to avoid.
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export function buildSurfaceScene(planet, planetClass, inUmbra) {
   const scene = new THREE.Scene();
   const pal = planetClass.palette;
   scene.background = new THREE.Color(inUmbra ? '#05030d' : pal[0]);
-  scene.fog = new THREE.Fog(new THREE.Color(inUmbra ? '#0a0616' : pal[0]), inUmbra ? 55 : 85, inUmbra ? 310 : 430);
-  // The sky is a flat deep violet-black, dressed with stars, nebula
-  // wisps and the sky furniture below. A painted dome kept lifting the
-  // horizon toward lavender no matter how dark its stops were painted;
-  // a single honest colour cannot betray the night that way.
+  // Fog reaches the true horizon now (1,250), tinted to the dome's
+  // horizon band, so the far plain and the mesa skyline melt into the
+  // sky the way distance does — aerial perspective, not a fog wall.
+  scene.fog = new THREE.Fog(new THREE.Color(inUmbra ? '#140b22' : pal[0]), inUmbra ? 55 : 85, 1250);
+  const skyDome = new THREE.Mesh(
+    new THREE.SphereGeometry(1600, 32, 16),
+    new THREE.MeshBasicMaterial({ map: paintSkyDomeTexture(pal, inUmbra), side: THREE.BackSide, fog: false, depthWrite: false })
+  );
+  skyDome.renderOrder = -1;
+  scene.add(skyDome);
+  // The sky is dressed with stars (in the dome), nebula wisps and the
+  // sky furniture below.
   if (inUmbra) {
     const wispTex = new THREE.CanvasTexture(paintGlowSprite('rgba(178,132,255,1)'));
     const roseTex = new THREE.CanvasTexture(paintGlowSprite('rgba(232,150,190,1)'));
@@ -397,18 +759,48 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
   // field the planet shows from orbit. Flat only inside the landing
   // apron; beyond it the land rolls, rises and dips like a real place.
   const groundNoise = makeNoise2D(planet.seed * 389 + 3);
-  const groundGeo = new THREE.PlaneGeometry(760, 760, 64, 64);
+  // Impact craters as real geometry, not just paint: a gaussian bowl
+  // with a raised rim, in plane coords, kept clear of the landing
+  // apron. Paint can go dark-on-dark and vanish at night; a depression
+  // still catches the headlight and shades itself. The same field is
+  // folded into groundLiftAt below, so the rover drives INTO them.
+  const craterRng = mulberry32(planet.seed * 733 + 29);
+  const craters = [];
+  for (let i = 0; i < 18; i++) {
+    const a = craterRng() * Math.PI * 2;
+    const r = rngRange(craterRng, 62, 330);
+    const radius = rngRange(craterRng, 13, 30);
+    craters.push({ x: Math.cos(a) * r, y: Math.sin(a) * r, radius, depth: Math.min(2.4, radius * 0.11) });
+  }
+  const craterLiftAt = (x, y) => {
+    let lift = 0;
+    for (const c of craters) {
+      const d = Math.hypot(x - c.x, y - c.y);
+      if (d > c.radius * 2.2) continue;
+      const bowl = Math.exp(-(((d / c.radius) ** 2) * 1.6));
+      const rimD = (d - c.radius) / (c.radius * 0.38);
+      lift += -c.depth * bowl + c.depth * 0.38 * Math.exp(-(rimD * rimD));
+    }
+    return lift;
+  };
+  const groundGeo = new THREE.PlaneGeometry(760, 760, 128, 128);
   const posAttr = groundGeo.attributes.position;
   for (let i = 0; i < posAttr.count; i++) {
     const x = posAttr.getX(i);
     const y = posAttr.getY(i);
     const d = Math.hypot(x, y);
-    const apron = Math.min(1, Math.max(0, (d - 24) / 60));
-    // Rolling fbm dunes PLUS a ridged crest field: the ridge term is
-    // what breaks the molded-plastic smoothness — real ground has
-    // sharp backs and broken slopes, not soap bubbles.
+    const apron = Math.min(1, Math.max(0, (d - 16) / 40));
+    // Rolling fbm dunes PLUS a ridged crest field PLUS a mid-frequency
+    // bump term at the rover's own scale: the ridge term breaks the
+    // molded-plastic smoothness, and the mid term is what stops the
+    // near ground reading as a billiard table — real ground has sharp
+    // backs, broken slopes and metre-scale rubble, not soap bubbles.
     const ridge = 1 - Math.abs(fbm2(groundNoise, x * 0.03 + 21, y * 0.03 + 13, 3));
-    const lift = apron * (fbm2(groundNoise, x * 0.016 + 7, y * 0.016 + 2, 3) * 13 + fbm2(groundNoise, x * 0.09, y * 0.09, 2) * 1.4 + ridge * ridge * 4.2);
+    // Relief is distance-graded: gentle in the worked inner field
+    // (the landing, the way, the sites — where machines drive and
+    // cameras compose), full-strength in the wild beyond it.
+    const relief = 0.35 + 0.65 * Math.min(1, Math.max(0, (d - 40) / 100));
+    const lift = apron * relief * (fbm2(groundNoise, x * 0.016 + 7, y * 0.016 + 2, 3) * 15 + fbm2(groundNoise, x * 0.09, y * 0.09, 2) * 1.4 + fbm2(groundNoise, x * 0.045 + 31, y * 0.045 + 17, 2) * 3.4 + ridge * ridge * 5.2) + apron * craterLiftAt(x, y);
     posAttr.setZ(i, lift);
   }
   groundGeo.computeVertexNormals();
@@ -430,25 +822,63 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
   // y is the world's -z), so sites, rocks and crystals sit ON the land.
   const groundLiftAt = (wx, wz) => {
     const d = Math.hypot(wx, wz);
-    const apron = Math.min(1, Math.max(0, (d - 24) / 60));
+    const apron = Math.min(1, Math.max(0, (d - 16) / 40));
     const ridge = 1 - Math.abs(fbm2(groundNoise, wx * 0.03 + 21, -wz * 0.03 + 13, 3));
-    return apron * (fbm2(groundNoise, wx * 0.016 + 7, -wz * 0.016 + 2, 3) * 13 + fbm2(groundNoise, wx * 0.09, -wz * 0.09, 2) * 1.4 + ridge * ridge * 4.2);
+    const relief = 0.35 + 0.65 * Math.min(1, Math.max(0, (d - 40) / 100));
+    return apron * relief * (fbm2(groundNoise, wx * 0.016 + 7, -wz * 0.016 + 2, 3) * 15 + fbm2(groundNoise, wx * 0.09, -wz * 0.09, 2) * 1.4 + fbm2(groundNoise, wx * 0.045 + 31, -wz * 0.045 + 17, 2) * 3.4 + ridge * ridge * 5.2) + apron * craterLiftAt(wx, -wz);
   };
   const groundTex = paintGroundTexture(pal, planet.seed);
+  const crackTex = paintCrackTexture(planet.seed);
   const groundMat = new THREE.MeshStandardMaterial({
     map: groundTex,
     bumpMap: groundTex,
-    bumpScale: 4.2,
+    bumpScale: 3.6,
     vertexColors: true,
     roughness: 1,
     // The ley network: emissive cracks glowing up through the dirt.
-    emissiveMap: paintCrackTexture(planet.seed),
+    emissiveMap: crackTex,
     emissive: new THREE.Color(0x2fb9d8),
     emissiveIntensity: inUmbra ? 0.85 : 0.25,
   });
   const ground = new THREE.Mesh(groundGeo, groundMat);
   ground.rotation.x = -Math.PI / 2;
   scene.add(ground);
+  // The far plain: an outer ring of the same fbm land running out to
+  // the horizon (1,500), rising gently as it goes. Without it the
+  // detailed ground simply ends at 380 and the eye reads a stage floor;
+  // with it the land runs to the skyline and the place has extent.
+  const ringLiftAt = (x, y) => {
+    const d = Math.hypot(x, y);
+    const ridge = 1 - Math.abs(fbm2(groundNoise, x * 0.03 + 21, y * 0.03 + 13, 3));
+    const base = fbm2(groundNoise, x * 0.016 + 7, y * 0.016 + 2, 3) * 13 + fbm2(groundNoise, x * 0.09, y * 0.09, 2) * 1.4 + ridge * ridge * 4.2;
+    return base * (1 + d / 1600) + Math.max(0, (d - 700) / 90);
+  };
+  {
+    const ringTex = groundTex.clone();
+    ringTex.repeat.set(20, 20);
+    ringTex.needsUpdate = true;
+    const ringCrack = crackTex.clone();
+    ringCrack.repeat.set(20, 20);
+    ringCrack.needsUpdate = true;
+    const ringGeo = new THREE.RingGeometry(350, 1500, 96, 6);
+    const ringPos = ringGeo.attributes.position;
+    for (let i = 0; i < ringPos.count; i++) {
+      ringPos.setZ(i, ringLiftAt(ringPos.getX(i), ringPos.getY(i)));
+    }
+    ringGeo.computeVertexNormals();
+    const ring = new THREE.Mesh(ringGeo, new THREE.MeshStandardMaterial({
+      map: ringTex,
+      bumpMap: ringTex,
+      bumpScale: 3.0,
+      roughness: 1,
+      color: 0x8f869c,
+      emissiveMap: ringCrack,
+      emissive: new THREE.Color(0x2fb9d8),
+      emissiveIntensity: inUmbra ? 0.5 : 0.15,
+    }));
+    ring.rotation.x = -Math.PI / 2;
+    scene.add(ring);
+  }
   // Obsidian shards in three shared shapes — black glass rock, not
   // gravel — and glow crystals pushing out of the ground in clusters.
   const rockGeos = [new THREE.IcosahedronGeometry(1.4, 0), new THREE.IcosahedronGeometry(1, 1), new THREE.DodecahedronGeometry(1.2, 0)];
@@ -497,8 +927,8 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
       const jx = cx + rngRange(rng, -3.5, 3.5) * (baseScale / 1.6);
       const jz = cz + rngRange(rng, -3.5, 3.5) * (baseScale / 1.6);
       spire.position.set(jx, groundLiftAt(jx, jz) + s * 1.15, jz);
-      spire.scale.set(s * 0.42, s * 1.6, s * 0.42);
-      spire.rotation.set(rngRange(rng, -0.14, 0.14), rng() * 3, rngRange(rng, -0.14, 0.14));
+      spire.scale.set(s * rngRange(rng, 0.3, 0.55), s * rngRange(rng, 1.2, 2.1), s * rngRange(rng, 0.3, 0.55));
+      spire.rotation.set(rngRange(rng, -0.24, 0.24), rng() * 3, rngRange(rng, -0.24, 0.24));
       scene.add(spire);
     }
     if (inUmbra) {
@@ -530,6 +960,25 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
     const mz = Math.sin(a) * r;
     mesa.position.set(mx, groundLiftAt(mx, mz) * 0.6 + h / 2 - 3, mz);
     scene.add(mesa);
+  }
+  // The far skyline: a ring of true mountains at 480–980, big enough
+  // and dark enough to draw a horizon line against the dome through
+  // the haze. This is the ring that makes the frame read as a planet
+  // surface rather than a diorama — extent, silhouette, distance.
+  {
+    const farRng = mulberry32(planet.seed * 911 + 7);
+    const farMesaMat = new THREE.MeshStandardMaterial({ map: paintStrataTexture(pal, planet.seed + 5), roughness: 1, color: 0x4c425c });
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + rngRange(farRng, -0.22, 0.22);
+      const r = rngRange(farRng, 480, 980);
+      const h = rngRange(farRng, 45, 115);
+      const mesa = new THREE.Mesh(new THREE.CylinderGeometry(rngRange(farRng, 42, 95), rngRange(farRng, 80, 150), h, 7), farMesaMat);
+      const mx = Math.cos(a) * r;
+      const mz = Math.sin(a) * r;
+      mesa.position.set(mx, ringLiftAt(mx, -mz) * 0.55 + h / 2 - 6, mz);
+      mesa.rotation.y = farRng() * Math.PI;
+      scene.add(mesa);
+    }
   }
   if (inUmbra) {
     for (let i = 0; i < 60; i++) {
@@ -638,8 +1087,8 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
   // The key light. In the umbra it is a cold violet rake at a fraction
   // of daylight — the lamps, the headlight and the shrine carry the
   // frame; that contrast is what makes it night on another world.
-  const light = new THREE.DirectionalLight(inUmbra ? 0x9a86d8 : 0xffe9bb, inUmbra ? 0.18 : 1.6);
-  light.position.set(120, 160, -80);
+  const light = new THREE.DirectionalLight(inUmbra ? 0x9a86d8 : 0xffe9bb, inUmbra ? 0.34 : 1.6);
+  light.position.set(150, 62, -95);
   light.castShadow = true;
   light.shadow.mapSize.set(2048, 2048);
   light.shadow.camera.left = -190;
@@ -651,8 +1100,8 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
   light.shadow.bias = -0.0004;
   light.shadow.normalBias = 1.6;
   scene.add(light);
-  scene.add(new THREE.AmbientLight(inUmbra ? 0x352a52 : 0x66707f, inUmbra ? 0.16 : 0.9));
-  scene.add(new THREE.HemisphereLight(new THREE.Color(0x4a3a6e), new THREE.Color(0x120a1c), inUmbra ? 0.12 : 0.65));
+  scene.add(new THREE.AmbientLight(inUmbra ? 0x352a52 : 0x66707f, inUmbra ? 0.09 : 0.9));
+  scene.add(new THREE.HemisphereLight(new THREE.Color(0x4a3a6e), new THREE.Color(0x120a1c), inUmbra ? 0.07 : 0.65));
 
   // The sites themselves, placed on a ring the rover can drive.
   const siteObjects = [];
@@ -662,7 +1111,7 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
     const holder = new THREE.Group();
     const hx = Math.cos(a) * r;
     const hz = Math.sin(a) * r;
-    holder.position.set(hx, groundLiftAt(hx, hz) - 0.15, hz);
+    holder.position.set(hx, groundLiftAt(hx, hz) - 0.55, hz);
     holder.add(buildSiteStructure(site.name, pal, mulberry32(planet.seed + i * 77 + site.name.length)));
     // The beacon shrine is monumental; scaled down a touch so the whole
     // monument — dais, monolith, core — fits a screenshot frame.
@@ -717,8 +1166,9 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
     const wayLen = Math.hypot(target.x - 0, target.z - 16);
     const wdir = { x: (target.x - 0) / wayLen, z: (target.z - 16) / wayLen };
     const wperp = { x: -wdir.z, z: wdir.x };
-    const wayStone = new THREE.MeshStandardMaterial({ color: 0x241a2e, roughness: 0.92, map: rockTex, bumpMap: rockTex, bumpScale: 2.0 });
+    const wayStone = new THREE.MeshStandardMaterial({ color: 0x4a3860, roughness: 0.92, map: rockTex, bumpMap: rockTex, bumpScale: 2.0, emissive: 0x120a20 });
     const wayGlow = new THREE.MeshBasicMaterial({ color: 0x8ef7ff });
+    const runeStone = new THREE.MeshStandardMaterial({ color: 0x27333d, roughness: 0.85, emissive: 0x2fb9d8, emissiveIntensity: 0.55 });
     const slabGeo = new THREE.BoxGeometry(1.6, 1, 1.6);
     const steps = Math.floor((wayLen - 22) / 9.5);
     for (let s = 0; s <= steps; s++) {
@@ -740,18 +1190,21 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
         // The lamp orb floats above its slab — no stem, no stick:
         // a point of light with a halo, hanging in the alien dark.
         if (!broken) {
-          const orb = new THREE.Mesh(new THREE.SphereGeometry(0.38, 10, 10), wayGlow);
+          const orb = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 10), wayGlow);
           orb.position.set(px, groundLiftAt(px, pz) + h + 1.5, pz);
           scene.add(orb);
-          const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, transparent: true, opacity: 0.5, depthWrite: false }));
+          const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, color: 0x9fe8ff, transparent: true, opacity: 0.34, depthWrite: false }));
           halo.position.copy(orb.position);
-          halo.scale.set(4.2, 4.2, 1);
+          halo.scale.set(2.6, 2.6, 1);
           scene.add(halo);
         }
       }
-      // A rune stone flat in the path's centre, glowing up.
-      const rune = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.3, 8), wayGlow);
-      rune.position.set(cxp, groundLiftAt(cxp, czp) + 0.2, czp);
+      // A rune stone flat in the path's centre, glowing up. It is a
+      // shaded stone with an emissive heart, NOT a flat basic-material
+      // disc: seen from a chase camera a few units away, an unlit
+      // bright cylinder reads as a giant pale coin filling the frame.
+      const rune = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.78, 0.22, 8), runeStone);
+      rune.position.set(cxp, groundLiftAt(cxp, czp) + 0.14, czp);
       scene.add(rune);
     }
   }
@@ -765,7 +1218,7 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
     ? Math.atan2(beaconEntry.holder.position.z - 16, beaconEntry.holder.position.x - 0)
     : Math.atan2(-475, -235);
   const placeSky = (obj, bearing, dist, y) => obj.position.set(Math.cos(bearing) * dist, y, Math.sin(bearing) * dist);
-  placeSky(skyPlanet, shrineBearing + 0.42, 460, 30);
+  placeSky(skyPlanet, shrineBearing + 0.42, 460, 58);
   skyClouds.position.copy(skyPlanet.position);
   skyRing.position.copy(skyPlanet.position);
   skyRim.position.copy(skyPlanet.position);
@@ -778,6 +1231,45 @@ export function buildSurfaceScene(planet, planetClass, inUmbra) {
   placeSky(sun, shrineBearing - 0.62, 480, 46);
   corona.position.copy(sun.position);
   if (eclipseDisc) placeSky(eclipseDisc, shrineBearing - 0.62, 462, 44);
+
+  // Hero landforms, composed on the shot's own sight line: two giant
+  // strata mesas standing beyond the shrine so the frame has a
+  // monumental natural wall behind the monument, and a pair of house-
+  // sized boulders flanking the way at mid-distance for foreground
+  // weight. Distant scenery alone reads as backdrop; landforms on the
+  // sight line read as the planet itself.
+  {
+    const heroRng = mulberry32(planet.seed * 517 + 13);
+    const heroMat = new THREE.MeshStandardMaterial({ map: paintStrataTexture(pal, planet.seed + 9), roughness: 1, color: 0x5d526e });
+    for (const [off, dist, h, rTop, rBase] of [[-0.34, 400, 92, 62, 105], [0.3, 330, 64, 44, 78]]) {
+      const a = shrineBearing + off;
+      const mx = Math.cos(a) * dist;
+      const mz = Math.sin(a) * dist;
+      const mesa = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBase, h, 7), heroMat);
+      mesa.position.set(mx, ringLiftAt(mx, -mz) * 0.5 + h / 2 - 8, mz);
+      mesa.rotation.y = heroRng() * Math.PI;
+      scene.add(mesa);
+    }
+    if (beaconEntry) {
+      // A crystal cluster on the sight line itself, just past the
+      // shrine — the alien flora is part of the composition, not a
+      // scatter lottery the frame can lose.
+      const bp0 = beaconEntry.holder.position;
+      const cd = Math.hypot(bp0.x, bp0.z) + 42;
+      const ca = shrineBearing - 0.24;
+      growCluster(Math.cos(ca) * cd, Math.sin(ca) * cd, 5.2);
+      const bp = beaconEntry.holder.position;
+      for (const [along, side, s] of [[0.42, -24, 6.4], [0.5, 27, 8.2], [0.78, -30, 5.2]]) {
+        const bx = bp.x * along + Math.cos(shrineBearing + Math.PI / 2) * side;
+        const bz = bp.z * along + Math.sin(shrineBearing + Math.PI / 2) * side;
+        const boulder = new THREE.Mesh(rockGeos[1], rockMats[1]);
+        boulder.position.set(bx, groundLiftAt(bx, bz) + s * 0.18, bz);
+        boulder.rotation.set(heroRng() * 3, heroRng() * 3, heroRng() * 3);
+        boulder.scale.set(s, s * 0.78, s);
+        scene.add(boulder);
+      }
+    }
+  }
 
   const rover = buildRover();
   rover.position.set(0, 0, 16);

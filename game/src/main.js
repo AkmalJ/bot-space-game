@@ -104,6 +104,10 @@ const input = createInput();
 const audio = createAudio();
 
 let surfaceWorld = null;
+// Shot-only camera height correction: the staged surface frame keeps
+// the camera rig at the shrine's ground height, so terrain relief
+// under the rover's stand cannot sink or lift the composition.
+let surfaceCamBoost = 0;
 let surfacePlanet = null;
 let roverHeading = 0;
 let searchProgress = 0;
@@ -302,8 +306,29 @@ if (SHOT) {
     const plinth = surfaceWorld ? surfaceWorld.siteObjects.find((o) => o.site.name.includes('beacon plinth')) : null;
     if (plinth) {
       const rover = surfaceWorld.rover;
-      rover.position.x += (plinth.holder.position.x - rover.position.x) * 0.52;
-      rover.position.z += (plinth.holder.position.z - rover.position.z) * 0.52;
+      // The staged spot is chosen against the terrain, not by a fixed
+      // fraction: try stands along the way and keep the one whose
+      // ground height best matches the shrine's, so the camera height
+      // — and with it the whole composition — survives relief changes.
+      const sx = rover.position.x;
+      const sz = rover.position.z;
+      const tx = plinth.holder.position.x;
+      const tz = plinth.holder.position.z;
+      const plinthGround = surfaceWorld.groundLiftAt(tx, tz);
+      let bestF = 0.52;
+      let bestScore = Infinity;
+      for (const f of [0.46, 0.52, 0.58]) {
+        const px = sx + (tx - sx) * f;
+        const pz = sz + (tz - sz) * f;
+        // Only stands near the composed halfway distance are allowed;
+        // among them, the flattest footing wins. The distance IS the
+        // composition — height is negotiable, distance is not.
+        const score = Math.abs(surfaceWorld.groundLiftAt(px, pz) - plinthGround);
+        if (score < bestScore) { bestScore = score; bestF = f; }
+      }
+      rover.position.x = sx + (tx - sx) * bestF;
+      rover.position.z = sz + (tz - sz) * bestF;
+      surfaceCamBoost = plinthGround - surfaceWorld.groundLiftAt(rover.position.x, rover.position.z);
       const dx = plinth.holder.position.x - rover.position.x;
       const dz = plinth.holder.position.z - rover.position.z;
       roverHeading = Math.atan2(-dx, -dz);
@@ -481,18 +506,21 @@ function frame(now) {
     }
     state.resources.oxygen -= dt * (state.surfaceInUmbra ? 0.02 : 0.045);
     clampResources(state.resources);
-    // The camera rides low and close behind the rover — ground level,
-    // so the land, the way and the shrine carry real scale.
+    // The camera rides behind the rover — low enough that the land,
+    // the way and the shrine carry real scale, wide enough that the
+    // plain, the skyline and the sky share the frame with the rover.
     const camBack = {
-      x: rover.position.x + Math.sin(roverHeading) * 11 + Math.cos(roverHeading) * 7.5,
-      z: rover.position.z + Math.cos(roverHeading) * 11 - Math.sin(roverHeading) * 7.5,
+      x: rover.position.x + Math.sin(roverHeading) * 12.2 + Math.cos(roverHeading) * 7.6,
+      z: rover.position.z + Math.cos(roverHeading) * 12.2 - Math.sin(roverHeading) * 7.6,
     };
     surfaceCamera.position.x += (camBack.x - surfaceCamera.position.x) * 0.12;
     surfaceCamera.position.z += (camBack.z - surfaceCamera.position.z) * 0.12;
-    surfaceCamera.position.y += ((rover.position.y + 5.4) - surfaceCamera.position.y) * 0.12;
+    const camYTarget = rover.position.y + 6.1;
+    const lookY = rover.position.y + 2.6;
+    surfaceCamera.position.y += (camYTarget - surfaceCamera.position.y) * 0.12;
     surfaceCamera.lookAt(
       rover.position.x - Math.sin(roverHeading) * 8,
-      rover.position.y + 2.3,
+      lookY,
       rover.position.z - Math.cos(roverHeading) * 8
     );
     if (input.wasPressed('land')) takeOff();

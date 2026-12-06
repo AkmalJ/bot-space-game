@@ -321,6 +321,91 @@ export function paintStarTexture(seed, width = 256) {
   return canvas;
 }
 
+// The inside of the sky for flight: one big painted dome so that
+// EVERY direction a pilot can face has weather in it — nebula clouds
+// in five hue families, a galactic band with its own star clusters,
+// and four thousand stars over a deep blue-black. The point shells
+// still fly in front of it for parallax; the dome is the guarantee
+// that no heading ever looks into a void.
+export function paintSpaceDomeTexture(seed, width = 2048, height = 1024) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  const rng = mulberry32(seed);
+  const base = ctx.createLinearGradient(0, 0, 0, height);
+  base.addColorStop(0, '#01020a');
+  base.addColorStop(0.5, '#030818');
+  base.addColorStop(1, '#01020a');
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, width, height);
+  // The galactic band: a soft bright river tilted across the sky.
+  ctx.save();
+  ctx.translate(width / 2, height / 2);
+  ctx.rotate(-0.32);
+  const band = ctx.createLinearGradient(0, -190, 0, 190);
+  band.addColorStop(0, 'rgba(160,190,255,0)');
+  band.addColorStop(0.5, 'rgba(170,200,255,0.065)');
+  band.addColorStop(1, 'rgba(160,190,255,0)');
+  ctx.fillStyle = band;
+  ctx.fillRect(-width, -190, width * 2, 380);
+  for (let i = 0; i < 1100; i++) {
+    const x = rngRange(rng, -width, width);
+    const y = (rng() + rng() + rng() - 1.5) * 130;
+    ctx.fillStyle = `rgba(210,225,255,${rngRange(rng, 0.15, 0.6)})`;
+    ctx.fillRect(x, y, rngRange(rng, 0.6, 1.7), rngRange(rng, 0.6, 1.7));
+  }
+  ctx.restore();
+  // Nebula clouds: big soft radial blooms, some stretched, each with
+  // a brighter heart so the colour reads as gas, not fog.
+  const families = [[96, 44, 168], [22, 92, 128], [150, 44, 96], [36, 64, 168], [150, 104, 36], [64, 30, 128]];
+  for (let i = 0; i < 17; i++) {
+    const [r, g, b] = families[i % families.length];
+    const x = rng() * width;
+    const y = height * 0.16 + rng() * height * 0.68;
+    const rad = rngRange(rng, 150, 470);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(rngRange(rng, 1, 2.1), 1);
+    const grad = ctx.createRadialGradient(0, 0, 4, 0, 0, rad);
+    grad.addColorStop(0, `rgba(${r},${g},${b},${rngRange(rng, 0.08, 0.13)})`);
+    grad.addColorStop(0.55, `rgba(${r},${g},${b},0.04)`);
+    grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(-rad, -rad, rad * 2, rad * 2);
+    ctx.restore();
+    if (rng() < 0.7) {
+      const core = ctx.createRadialGradient(x, y, 2, x, y, rad * 0.34);
+      core.addColorStop(0, `rgba(${Math.min(255, r + 70)},${Math.min(255, g + 70)},${Math.min(255, b + 70)},0.065)`);
+      core.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = core;
+      ctx.fillRect(x - rad * 0.34, y - rad * 0.34, rad * 0.68, rad * 0.68);
+    }
+  }
+  // The star field proper: four thousand points, a few dozen heroes.
+  for (let i = 0; i < 4200; i++) {
+    const x = rng() * width;
+    const y = rng() * height;
+    const pick = rng();
+    const col = pick < 0.55 ? '225,235,255' : (pick < 0.8 ? '170,200,255' : '255,224,178');
+    const s = rngRange(rng, 0.6, 1.9);
+    ctx.fillStyle = `rgba(${col},${rngRange(rng, 0.25, 0.95)})`;
+    ctx.fillRect(x, y, s, s);
+  }
+  for (let i = 0; i < 90; i++) {
+    const x = rng() * width;
+    const y = rng() * height;
+    const rad = rngRange(rng, 5, 11);
+    const glow = ctx.createRadialGradient(x, y, 0.5, x, y, rad);
+    glow.addColorStop(0, 'rgba(255,255,255,0.85)');
+    glow.addColorStop(0.25, 'rgba(200,220,255,0.28)');
+    glow.addColorStop(1, 'rgba(200,220,255,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+  }
+  return canvas;
+}
+
 // A small radial sprite texture for glows, stars and the scan ring.
 export function paintGlowSprite(inner = 'rgba(255,255,255,1)', outer = 'rgba(255,255,255,0)') {
   const canvas = document.createElement('canvas');

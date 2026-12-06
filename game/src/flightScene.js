@@ -6,7 +6,7 @@
 // geometry, not in a caption.
 
 import * as THREE from 'three';
-import { paintPlanetTexture, paintCloudTexture, paintRingTexture, paintGlowSprite, paintNebulaTexture, paintGalaxyTexture, paintStarTexture } from './planetTextures.js';
+import { paintPlanetTexture, paintCloudTexture, paintRingTexture, paintGlowSprite, paintNebulaTexture, paintGalaxyTexture, paintStarTexture, paintSpaceDomeTexture } from './planetTextures.js';
 import { planetClassById } from './planetClasses.js';
 import { buildShip } from './shipModel.js';
 import { mulberry32, rngRange } from './seededRandom.js';
@@ -35,6 +35,22 @@ export function buildFlightScene(sector) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x04060e);
   scene.fog = new THREE.FogExp2(0x04060e, 0.00016);
+
+  // The sky itself: a painted dome (nebulae, the galactic band, four
+  // thousand stars) so every heading has weather in it. SRGB colour
+  // space is mandatory — without it the texture gamma-lifts into a
+  // grey wash. Fog must not touch it: at dome distance the sector fog
+  // would paint it back to black.
+  {
+    const domeTex = new THREE.CanvasTexture(paintSpaceDomeTexture(2027));
+    domeTex.colorSpace = THREE.SRGBColorSpace;
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(6000, 36, 18),
+      new THREE.MeshBasicMaterial({ map: domeTex, side: THREE.BackSide, fog: false, depthWrite: false })
+    );
+    dome.renderOrder = -1;
+    scene.add(dome);
+  }
 
   // The heart-star: the sector's one light source.
   const starLight = new THREE.PointLight(0xffe9bb, 2.6, 0, 0);
@@ -66,8 +82,12 @@ export function buildFlightScene(sector) {
   scene.add(eclipserRim);
 
   // Three starfield shells at different depths for parallax drift.
+  // Sizes are in world units under sizeAttenuation: at shell distances
+  // of 2,400–5,200 a size under ~5 rasterises to less than a pixel and
+  // the whole shell vanishes — the sizes below are picked so every
+  // shell actually lands on screen.
   const rng = mulberry32(777);
-  for (const [count, radius, size, color] of [[900, 5200, 5.5, 0xaac4ff], [600, 3800, 4, 0xffffff], [300, 2400, 3, 0xffe0b0]]) {
+  for (const [count, radius, size, color] of [[900, 5200, 10, 0xaac4ff], [600, 3800, 7.5, 0xffffff], [300, 2400, 5.5, 0xffe0b0]]) {
     const geo = new THREE.BufferGeometry();
     const pos = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
@@ -78,6 +98,30 @@ export function buildFlightScene(sector) {
     const points = new THREE.Points(geo, new THREE.PointsMaterial({ color, size, sizeAttenuation: true, fog: false }));
     scene.add(points);
   }
+  // Hero stars: a sparse shell of bright stars with painted glow
+  // halos, tinted across the temperature range — the stars a pilot
+  // would steer by, not dust.
+  {
+    const heroGeo = new THREE.BufferGeometry();
+    const heroPos = new Float32Array(130 * 3);
+    const heroCol = new Float32Array(130 * 3);
+    const heroRng = mulberry32(4242);
+    const tint = new THREE.Color();
+    for (let i = 0; i < 130; i++) {
+      const v = new THREE.Vector3().randomDirection().multiplyScalar(rngRange(heroRng, 2600, 4200));
+      heroPos.set([v.x, v.y, v.z], i * 3);
+      const pick = heroRng();
+      if (pick < 0.45) tint.setHSL(0.6, 0.5, 0.78);
+      else if (pick < 0.75) tint.setHSL(0.12, 0.65, 0.74);
+      else tint.setHSL(0.0, 0.0, 0.92);
+      heroCol.set([tint.r, tint.g, tint.b], i * 3);
+    }
+    heroGeo.setAttribute('position', new THREE.BufferAttribute(heroPos, 3));
+    heroGeo.setAttribute('color', new THREE.BufferAttribute(heroCol, 3));
+    const heroTex = new THREE.CanvasTexture(paintGlowSprite('rgba(255,255,255,1)'));
+    const heroes = new THREE.Points(heroGeo, new THREE.PointsMaterial({ size: 34, map: heroTex, vertexColors: true, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true, fog: false }));
+    scene.add(heroes);
+  }
 
   // The Milky Way band: two thousand faint points swept along a tilted
   // great circle, plus a brighter sparse layer — the sector has a sky,
@@ -86,7 +130,7 @@ export function buildFlightScene(sector) {
   const bandAxis = new THREE.Vector3(1, 0, 0).cross(bandNormal).normalize();
   const bandAxis2 = bandNormal.clone().cross(bandAxis).normalize();
   const mwRng = mulberry32(2024);
-  for (const [count, size, opacity] of [[2400, 2.4, 0.55], [500, 4.2, 0.9]]) {
+  for (const [count, size, opacity] of [[2400, 4.6, 0.7], [500, 7.5, 0.95]]) {
     const geo = new THREE.BufferGeometry();
     const pos = new Float32Array(count * 3);
     const col = new Float32Array(count * 3);
@@ -116,7 +160,7 @@ export function buildFlightScene(sector) {
   const nebRng = mulberry32(99);
   const nebTexes = nebulaPairs.map(([a, b], i) => new THREE.CanvasTexture(paintNebulaTexture(500 + i * 7, a, b)));
   for (let i = 0; i < 9; i++) {
-    const veil = new THREE.Sprite(new THREE.SpriteMaterial({ map: nebTexes[i % nebTexes.length], transparent: true, opacity: 0.34, depthWrite: false, fog: false }));
+    const veil = new THREE.Sprite(new THREE.SpriteMaterial({ map: nebTexes[i % nebTexes.length], transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
     const v = new THREE.Vector3().randomDirection().multiplyScalar(rngRange(nebRng, 2800, 4300));
     veil.position.copy(v);
     const s = rngRange(nebRng, 1900, 3400);
@@ -127,7 +171,7 @@ export function buildFlightScene(sector) {
   const galTex = new THREE.CanvasTexture(paintGalaxyTexture(77));
   const galRng = mulberry32(31);
   for (let i = 0; i < 4; i++) {
-    const gal = new THREE.Sprite(new THREE.SpriteMaterial({ map: galTex, transparent: true, opacity: 0.5, depthWrite: false, fog: false }));
+    const gal = new THREE.Sprite(new THREE.SpriteMaterial({ map: galTex, transparent: true, opacity: 0.68, depthWrite: false, fog: false }));
     const v = new THREE.Vector3().randomDirection().multiplyScalar(rngRange(galRng, 4400, 5000));
     gal.position.copy(v);
     const s = rngRange(galRng, 500, 950);

@@ -100,8 +100,8 @@ export function drawChart(canvas, state) {
     ctx.stroke();
     // Labels ride one diagonal ray, so they fan out instead of stacking.
     const la = -0.62;
-    ctx.fillStyle = 'rgba(150,190,240,0.55)';
-    ctx.font = '600 11px system-ui';
+    ctx.fillStyle = 'rgba(160,200,245,0.72)';
+    ctx.font = '700 12px system-ui';
     ctx.fillText(`SECTOR ${ring}`, cx + Math.cos(la) * ring * 240 * scale + 6, cy + Math.sin(la) * ring * 240 * scale - 5);
   }
 
@@ -142,16 +142,75 @@ export function drawChart(canvas, state) {
   }
   const shipBearing = Math.atan2(state.flight.position.z, state.flight.position.x);
   const solsToYou = secondsUntilUmbra(shipBearing, state.elapsed) / WORLD.solSeconds;
-  const umbraLabelX = cx + Math.cos(ang) * R * 0.74;
-  const umbraLabelY = cy + Math.sin(ang) * R * 0.74;
-  ctx.fillStyle = 'rgba(5,8,18,0.72)';
-  ctx.fillRect(umbraLabelX - 109, umbraLabelY - 14, 262, 36);
-  ctx.fillStyle = '#8ef7ff';
-  ctx.font = '700 14px system-ui';
-  ctx.fillText('UMBRA — NO HARVEST · RUINS GLOW', umbraLabelX - 105, umbraLabelY);
-  ctx.font = '600 11px system-ui';
-  ctx.fillStyle = 'rgba(160,230,255,0.85)';
-  ctx.fillText(`ITS SWEEP REACHES YOUR BEARING IN ${solsToYou.toFixed(1)} SOLS`, umbraLabelX - 105, umbraLabelY + 16);
+  const rectsHit = (a, b) => a[0] < b[0] + b[2] + 3 && a[0] + a[2] + 3 > b[0] && a[1] < b[1] + b[3] + 3 && a[1] + a[3] + 3 > b[1];
+  // The umbra's own label slides along the wedge until it sits clear
+  // of every anomaly badge — a badge stamped across the countdown
+  // line makes both of them unreadable.
+  const badgeRects = state.anomalies.map((a) => {
+    const [ax, ay] = toMap(a.x, a.z, w, h);
+    return [ax - 11, ay - 11, 22, 22];
+  });
+  // The ship's own marker is an obstacle too: in a staged frame it can
+  // sit right under the countdown line, and its ring stamps the text.
+  {
+    const [shx, shy] = toMap(state.flight.position.x, state.flight.position.z, w, h);
+    badgeRects.push([shx - 12, shy - 12, 24, 24]);
+  }
+  // And the beacon labels' home ground: a beacon's name rides beside
+  // or below its diamond and is never dropped, so the big movable
+  // umbra box must clear their whole zone, not just the diamond.
+  for (const pid of state.sector.beaconPlanets) {
+    const planet = state.planetById.get(pid);
+    const star = planet && state.sector.stars.find((s) => s.id === planet.starId);
+    if (!planet || !star) continue;
+    const [sx, sy] = toMap(star.x, star.z, w, h);
+    const px = sx + Math.cos(planet.orbitAngle) * 10;
+    const py = sy + Math.sin(planet.orbitAngle) * 10;
+    badgeRects.push([px - 85, py - 12, 200, 42]);
+  }
+  // The DOM furniture that floats over the canvas: the top bar, the
+  // headline banner and both side panels. Canvas text under any of
+  // them is text half-hidden, so they are obstacles for every label —
+  // starting with this one.
+  const hudRects = [[0, 0, w, 56], [w / 2 - 374, 68, 748, 90], [8, 146, 276, 246], [w - 284, 146, 276, 268]];
+  const umbraObstacles = [...badgeRects, ...hudRects];
+  let umbraLabelX = cx + Math.cos(ang) * R * 0.74;
+  let umbraLabelY = cy + Math.sin(ang) * R * 0.74;
+  // Sliding along the wedge alone cannot dodge an obstacle that sits
+  // ON the wedge's own centreline — the box is wide and stays centred
+  // on it. So the search steps sideways off the line as well as along
+  // it, and if no candidate is fully clear it keeps the one that
+  // overlaps least.
+  let bestOverlap = Infinity;
+  outer: for (const perp of [0, 42, -42, 68, -68]) {
+    for (const f of [0.74, 0.62, 0.86]) {
+      const lx = cx + Math.cos(ang) * R * f - Math.sin(ang) * perp;
+      const ly = cy + Math.sin(ang) * R * f + Math.cos(ang) * perp;
+      const rect = [lx - 109, ly - 14, 262, 36];
+      if (!umbraObstacles.some((b) => rectsHit(rect, b))) { umbraLabelX = lx; umbraLabelY = ly; break outer; }
+      let area = 0;
+      for (const b of umbraObstacles) {
+        const ox = Math.max(0, Math.min(rect[0] + rect[2], b[0] + b[2]) - Math.max(rect[0], b[0]));
+        const oy = Math.max(0, Math.min(rect[1] + rect[3], b[1] + b[3]) - Math.max(rect[1], b[1]));
+        area += ox * oy;
+      }
+      if (area < bestOverlap) { bestOverlap = area; umbraLabelX = lx; umbraLabelY = ly; }
+    }
+  }
+  // The umbra label is NOT drawn here: its position is decided now
+  // and registered, but the ink is deferred to the final pass, so
+  // every text element on the chart is placed against the same
+  // complete map of what is already taken.
+  const umbraJob = { x: umbraLabelX, y: umbraLabelY, sols: solsToYou };
+  const deferredDraws = [];
+
+  // Label placement is arbitrated, not first-come: every backed
+  // element registers its rectangle, and the free-floating names are
+  // drawn last, most important first, only where they fit. A name
+  // that cannot fit anywhere is dropped — its dot stays on the chart.
+  const placedRects = [[umbraLabelX - 109, umbraLabelY - 14, 262, 36], ...hudRects];
+  const labelQueue = [];
+  const labelFits = (r) => !placedRects.some((p) => rectsHit(r, p));
 
   // --- Stars and their worlds ------------------------------------------
   const planetChartPos = new Map();
@@ -166,9 +225,7 @@ export function drawChart(canvas, state) {
     ctx.arc(sx, sy, sr, 0, Math.PI * 2);
     ctx.fill();
     if (star.sector >= 2 || (Number(star.id.split('-')[1]) % 3 === 0)) {
-      ctx.fillStyle = 'rgba(220,235,255,0.75)';
-      ctx.font = '11px system-ui';
-      ctx.fillText(star.name, sx + 7, sy - 6);
+      labelQueue.push({ x: sx + 7, y: sy - 6, altY: sy + 15, text: star.name, prio: 3, font: '11px system-ui', color: 'rgba(220,235,255,0.78)' });
     }
     // One orbit ring per system; the worlds ride it, coloured by class.
     ctx.strokeStyle = 'rgba(150,180,230,0.14)';
@@ -194,9 +251,7 @@ export function drawChart(canvas, state) {
         ctx.lineTo(px - 4.6, py);
         ctx.closePath();
         ctx.fill();
-        ctx.font = '700 11px system-ui';
-        ctx.fillStyle = '#aef4ff';
-        ctx.fillText(`${planet.name} — BEACON ${ROMAN[planet.beacon - 1]}`, px + 10, py + 4);
+        labelQueue.push({ x: px + 10, y: py + 4, text: `${planet.name} — BEACON ${ROMAN[planet.beacon - 1]}`, prio: 0, font: '700 11px system-ui', color: '#aef4ff', beacon: true, anchorX: px, anchorY: py });
       } else {
         ctx.fillStyle = cls.palette[3];
         ctx.beginPath();
@@ -231,10 +286,15 @@ export function drawChart(canvas, state) {
     ctx.fillStyle = a.visited ? '#7fae8f' : '#f2c14e';
     ctx.font = '12px system-ui';
     ctx.fillText(kind ? kind.glyph : '?', ax - 5, ay + 4);
+    placedRects.push([ax - 10, ay - 10, 20, 20]);
     if (!a.visited) {
+      const nameText = kind ? kind.name.toUpperCase() : '';
       ctx.font = '600 9px system-ui';
-      ctx.fillStyle = 'rgba(242,201,120,0.75)';
-      ctx.fillText(kind ? kind.name.toUpperCase() : '', ax + 12, ay + 3);
+      const nw = ctx.measureText(nameText).width;
+      // Badges near the right edge wear their name on the left, so the
+      // name never runs off the chart into the log panel.
+      const flip = ax + 14 + nw > w - 6;
+      labelQueue.push({ x: flip ? ax - 14 - nw : ax + 12, y: ay + 3, altY: ay + 17, text: nameText, prio: 2, font: '600 9px system-ui', color: 'rgba(242,201,120,0.8)' });
     }
   }
 
@@ -285,14 +345,36 @@ export function drawChart(canvas, state) {
     const tag = `BEACON ${ROMAN[planet.beacon - 1]} · ${Math.round(dist)} FUEL · ${Math.round(dark)} IN DARK`;
     ctx.font = '700 11px system-ui';
     const tw = ctx.measureText(tag).width + 14;
-    const mxp = (shipX + tx) / 2;
-    const myp = (shipY + ty) / 2;
-    ctx.fillStyle = 'rgba(8,12,24,0.88)';
-    ctx.fillRect(mxp - tw / 2, myp - 11, tw, 20);
-    ctx.strokeStyle = isNext ? 'rgba(242,193,78,0.7)' : 'rgba(242,193,78,0.3)';
-    ctx.strokeRect(mxp - tw / 2, myp - 11, tw, 20);
-    ctx.fillStyle = isNext ? '#ffd98a' : 'rgba(255,217,138,0.55)';
-    ctx.fillText(tag, mxp - tw / 2 + 7, myp + 3.5);
+    // The tag rides the course line, but not into a pile-up: try the
+    // midpoint first, then slide along the line until it sits clear
+    // of everything already placed — and if no slide is fully clear,
+    // keep the one that overlaps least, never a blind last choice.
+    let mxp = (shipX + tx) / 2;
+    let myp = (shipY + ty) / 2;
+    let tagArea = Infinity;
+    for (const f of [0.5, 0.35, 0.65, 0.22, 0.78]) {
+      const cxp = shipX + (tx - shipX) * f;
+      const cyp = shipY + (ty - shipY) * f;
+      const rect = [cxp - tw / 2, cyp - 11, tw, 20];
+      if (labelFits(rect)) { mxp = cxp; myp = cyp; tagArea = 0; break; }
+      let area = 0;
+      for (const p of placedRects) {
+        const ox = Math.max(0, Math.min(rect[0] + rect[2], p[0] + p[2]) - Math.max(rect[0], p[0]));
+        const oy = Math.max(0, Math.min(rect[1] + rect[3], p[1] + p[3]) - Math.max(rect[1], p[1]));
+        area += ox * oy;
+      }
+      if (area < tagArea) { tagArea = area; mxp = cxp; myp = cyp; }
+    }
+    placedRects.push([mxp - tw / 2, myp - 11, tw, 20]);
+    deferredDraws.push(() => {
+      ctx.fillStyle = 'rgba(8,12,24,0.88)';
+      ctx.fillRect(mxp - tw / 2, myp - 11, tw, 20);
+      ctx.strokeStyle = isNext ? 'rgba(242,193,78,0.7)' : 'rgba(242,193,78,0.3)';
+      ctx.strokeRect(mxp - tw / 2, myp - 11, tw, 20);
+      ctx.fillStyle = isNext ? '#ffd98a' : 'rgba(255,217,138,0.55)';
+      ctx.font = '700 11px system-ui';
+      ctx.fillText(tag, mxp - tw / 2 + 7, myp + 3.5);
+    });
   });
 
   // --- The ship ------------------------------------------------------------
@@ -309,8 +391,24 @@ export function drawChart(canvas, state) {
   ctx.fillText('▲', shipX - 4, shipY + 3.5);
   ctx.fillStyle = '#ffe9a8';
   ctx.font = '700 13px system-ui';
-  if (shipX > w * 0.62) ctx.fillText('KESTREL-VERGE — YOU', shipX - 158, shipY + 4);
-  else ctx.fillText('KESTREL-VERGE — YOU', shipX + 14, shipY + 4);
+  {
+    const shipLabel = 'KESTREL-VERGE — YOU';
+    const sw = ctx.measureText(shipLabel).width;
+    const spots = shipX > w * 0.62
+      ? [[shipX - 14 - sw, shipY + 4], [shipX - sw / 2, shipY + 26], [shipX + 14, shipY + 4]]
+      : [[shipX + 14, shipY + 4], [shipX - sw / 2, shipY + 26], [shipX - 14 - sw, shipY + 4]];
+    let [lx, ly] = spots[0];
+    for (const [sx2, sy2] of spots) {
+      lx = sx2; ly = sy2;
+      if (labelFits([sx2, sy2 - 11, sw, 15])) break;
+    }
+    placedRects.push([lx, ly - 11, sw, 15]);
+    deferredDraws.push(() => {
+      ctx.fillStyle = '#ffe9a8';
+      ctx.font = '700 13px system-ui';
+      ctx.fillText(shipLabel, lx, ly);
+    });
+  }
 
   // --- The heart-star -------------------------------------------------------
   ctx.drawImage(GLOW_HEART, cx - 34, cy - 34, 68, 68);
@@ -318,6 +416,7 @@ export function drawChart(canvas, state) {
   ctx.beginPath();
   ctx.arc(cx, cy, 10, 0, Math.PI * 2);
   ctx.fill();
+  placedRects.push([cx - 74, cy - 14, 196, 30]);
   ctx.fillStyle = '#e8f2ff';
   ctx.font = '700 12px system-ui';
   ctx.fillText('THE HEART', cx + 16, cy);
@@ -347,4 +446,74 @@ export function drawChart(canvas, state) {
   keyRow(2, (x, y) => { ctx.strokeStyle = 'rgba(140,240,170,0.9)'; ctx.beginPath(); ctx.arc(x, y, 4.4, 0, Math.PI * 2); ctx.stroke(); }, 'green ring — already scanned');
   keyRow(3, (x, y) => { ctx.fillStyle = '#8ef7ff'; ctx.beginPath(); ctx.moveTo(x, y - 4.4); ctx.lineTo(x + 4.4, y); ctx.lineTo(x, y + 4.4); ctx.lineTo(x - 4.4, y); ctx.closePath(); ctx.fill(); }, 'cyan diamond — beacon world');
   keyRow(4, (x, y) => { ctx.strokeStyle = 'rgba(242,193,78,0.9)'; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.moveTo(x - 6, y); ctx.lineTo(x + 6, y); ctx.stroke(); ctx.setLineDash([]); }, 'dashed course — fuel priced in');
+  placedRects.push([kx, ky, 198, 128]);
+
+  // --- Deferred ink: the umbra label, course tags, ship label --------
+  ctx.fillStyle = 'rgba(5,8,18,0.72)';
+  ctx.fillRect(umbraJob.x - 109, umbraJob.y - 14, 262, 36);
+  ctx.fillStyle = '#8ef7ff';
+  ctx.font = '700 14px system-ui';
+  ctx.fillText('UMBRA — NO HARVEST · RUINS GLOW', umbraJob.x - 105, umbraJob.y);
+  ctx.font = '600 11px system-ui';
+  ctx.fillStyle = 'rgba(160,230,255,0.85)';
+  ctx.fillText(`ITS SWEEP REACHES YOUR BEARING IN ${umbraJob.sols.toFixed(1)} SOLS`, umbraJob.x - 105, umbraJob.y + 16);
+  for (const draw of deferredDraws) draw();
+
+  // --- The names, drawn last under arbitration -------------------------
+  // Beacons first, then anomaly names, then star names. Each takes the
+  // first of its candidate spots that collides with nothing placed;
+  // beacon names are never dropped, only moved.
+  labelQueue.sort((a, b) => a.prio - b.prio);
+  for (const job of labelQueue) {
+    ctx.font = job.font;
+    const tw = ctx.measureText(job.text).width;
+    // Names whose home spot sits in the banner's shadow at the top of
+    // the screen try their below-the-dot spot first — a name half-cut
+    // by the headline reads as a printing error, not a star. Every
+    // name gets four candidate spots (right/left × above/below); a
+    // beacon that fits nowhere takes the spot that overlaps least —
+    // never a blind default.
+    const spots = job.beacon
+      ? (job.anchorY < 182
+        ? [[job.x, job.anchorY + 19], [job.x, job.y], [job.anchorX - 10 - tw, job.anchorY + 19], [job.anchorX - 10 - tw, job.anchorY + 4]]
+        : [[job.x, job.y], [job.anchorX - 10 - tw, job.anchorY + 4], [job.x, job.anchorY - 10], [job.anchorX - 10 - tw, job.anchorY - 10]])
+      : (job.altY !== undefined
+        ? [[job.x, job.y], [job.x, job.altY], [job.x - tw - 14, job.y], [job.x - tw - 14, job.altY]]
+        : [[job.x, job.y], [job.x - tw - 14, job.y]]);
+    let drawn = false;
+    let worstSpot = null;
+    let worstArea = Infinity;
+    for (const [lx, ly] of spots) {
+      const rect = [lx, ly - 10, tw + 3, 14];
+      if (labelFits(rect)) {
+        // Every name wears a dark backing, beacons strongest: a name
+        // may sit over dots, rings and course lines — never under
+        // them, and never washed out by a glow behind it.
+        ctx.fillStyle = job.beacon ? 'rgba(5,10,20,0.8)' : (job.prio === 2 ? 'rgba(5,10,20,0.62)' : 'rgba(4,8,16,0.52)');
+        ctx.fillRect(lx - 3, ly - 11, tw + 6, 15);
+        ctx.fillStyle = job.color;
+        ctx.fillText(job.text, lx, ly);
+        placedRects.push(rect);
+        drawn = true;
+        break;
+      }
+      if (job.beacon) {
+        let area = 0;
+        for (const p of placedRects) {
+          const ox = Math.max(0, Math.min(rect[0] + rect[2], p[0] + p[2]) - Math.max(rect[0], p[0]));
+          const oy = Math.max(0, Math.min(rect[1] + rect[3], p[1] + p[3]) - Math.max(rect[1], p[1]));
+          area += ox * oy;
+        }
+        if (area < worstArea) { worstArea = area; worstSpot = [lx, ly]; }
+      }
+    }
+    if (!drawn && job.beacon && worstSpot) {
+      const [lx, ly] = worstSpot;
+      ctx.fillStyle = 'rgba(5,10,20,0.78)';
+      ctx.fillRect(lx - 3, ly - 11, tw + 6, 15);
+      ctx.fillStyle = job.color;
+      ctx.fillText(job.text, lx, ly);
+      placedRects.push([lx, ly - 10, tw + 3, 14]);
+    }
+  }
 }
