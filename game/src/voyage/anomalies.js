@@ -4,7 +4,7 @@
 // pays salvage and tells a story into the log. They are placed by the same
 // seed as the sector, so they are findable, learnable and speedrunnable.
 
-import { mulberry32, rngRange } from './seededRandom.js';
+import { mulberry32, rngRange } from '../core/seededRandom.js';
 
 export const ANOMALY_KINDS = [
   { id: 'wormhole', name: 'Wormhole', glyph: '◎', effect: 'One-way ride to a paired exit star. Free, instant, terrifying.' },

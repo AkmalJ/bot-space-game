@@ -8,11 +8,11 @@
 // criterion asks for fuel and time to make a route a choice.
 
 import { UMBRA_HALF_WIDTH, PENUMBRA_HALF_WIDTH, umbraAngleAt, lightStateAt, secondsUntilUmbra } from './eclipseShadow.js';
-import { ANOMALY_KINDS } from './anomalies.js';
-import { planetClassById } from './planetClasses.js';
-import { paintSpaceDomeTexture } from './planetTextures.js';
-import { mulberry32 } from './seededRandom.js';
-import { WORLD } from './config.js';
+import { ANOMALY_KINDS } from '../voyage/anomalies.js';
+import { planetClassById } from '../voyage/planetClasses.js';
+import { paintSpaceDomeTexture } from '../surface/planetTextures.js';
+import { mulberry32 } from '../core/seededRandom.js';
+import { WORLD } from '../core/config.js';
 
 // Style C's backdrop: the flight sky itself, painted once and reused.
 let domeImg = null;
@@ -831,11 +831,15 @@ export function drawChart(canvas, state) {
   placedRects.push([kx, ky, 206, 166]);
 
   // --- Deferred ink: the umbra label, course tags, ship label --------
+  // The plate keeps clear of both HUD panels: its anchor rides the
+  // wedge, but the ink itself clamps into the open water between
+  // them — a label half under the log panel reads as a misprint.
+  const plateX = Math.max(330, Math.min(umbraJob.x - 109, 975 - 262));
   ctx.fillStyle = 'rgba(5,8,18,0.72)';
-  ctx.fillRect(umbraJob.x - 109, umbraJob.y - 14, 262, 36);
+  ctx.fillRect(plateX, umbraJob.y - 14, 262, 36);
   ctx.fillStyle = '#8ef7ff';
   ctx.font = '700 14px system-ui';
-  ctx.fillText('UMBRA — NO HARVEST · RUINS GLOW', umbraJob.x - 105, umbraJob.y);
+  ctx.fillText('UMBRA — NO HARVEST · RUINS GLOW', plateX + 4, umbraJob.y);
   ctx.font = '600 11px system-ui';
   ctx.fillStyle = 'rgba(160,230,255,0.85)';
   // A countdown to a bearing you already sit inside reads as 0.0 and
@@ -843,7 +847,7 @@ export function drawChart(canvas, state) {
   // instead, and the countdown runs only while it still means time.
   ctx.fillText(umbraJob.shipLight === 'umbra'
     ? 'YOU ARE IN THE DARK — HARVEST ×0'
-    : `ITS SWEEP REACHES YOUR BEARING IN ${umbraJob.sols.toFixed(1)} SOLS`, umbraJob.x - 105, umbraJob.y + 16);
+    : `ITS SWEEP REACHES YOUR BEARING IN ${umbraJob.sols.toFixed(1)} SOLS`, plateX + 4, umbraJob.y + 16);
   for (const draw of deferredDraws) draw();
 
   // --- The names, drawn last under arbitration -------------------------

@@ -5,7 +5,7 @@
 // This file owns the geometry only: where the wedge points, and whether a
 // position is lit, in penumbra, or in true dark.
 
-import { WORLD } from './config.js';
+import { WORLD } from '../core/config.js';
 
 // The wedge's centre angle at a given elapsed time, in radians.
 export function umbraAngleAt(elapsedSeconds) {

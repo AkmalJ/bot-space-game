@@ -5,7 +5,7 @@
 // see"; this file is where that feel is made.
 
 import * as THREE from 'three';
-import { SHIP } from './config.js';
+import { SHIP } from '../core/config.js';
 
 export function freshFlight() {
   return {

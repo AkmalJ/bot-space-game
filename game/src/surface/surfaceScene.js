@@ -10,11 +10,11 @@
 // the shot the landing actually gives you.
 
 import * as THREE from 'three';
-import { mulberry32, rngRange, makeNoise2D, fbm2 } from './seededRandom.js';
-import { buildRover } from './shipModel.js';
-import { makeTextSprite } from './flightScene.js';
+import { mulberry32, rngRange, makeNoise2D, fbm2 } from '../core/seededRandom.js';
+import { buildRover } from '../flight/shipModel.js';
+import { makeTextSprite } from '../flight/flightScene.js';
 import { paintPlanetTexture, paintGlowSprite, paintStarTexture, paintCloudTexture } from './planetTextures.js';
-import { planetClassById } from './planetClasses.js';
+import { planetClassById } from '../voyage/planetClasses.js';
 
 // The ground skin: real regolith, built in layers the way a planet's
 // surface actually reads — a Perlin base in the class palette, then

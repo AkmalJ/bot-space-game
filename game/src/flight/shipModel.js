@@ -13,7 +13,7 @@
 // job so the build reads in the source outline.
 
 import * as THREE from 'three';
-import { paintGlowSprite } from './planetTextures.js';
+import { paintGlowSprite } from '../surface/planetTextures.js';
 
 // The hull skin: pale plating cut into panels, a gold cheatline, dark
 // vents and hazard stripes. Painted once, shared by hull and deck.

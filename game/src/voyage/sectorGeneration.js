@@ -4,7 +4,7 @@
 // beacons, and they are always placed in the deep sectors — the map rewards
 // going further, by construction, not by promise.
 
-import { mulberry32, rngInt, rngPick, rngRange } from './seededRandom.js';
+import { mulberry32, rngInt, rngPick, rngRange } from '../core/seededRandom.js';
 import { PLANET_CLASSES } from './planetClasses.js';
 
 const STAR_SYLLABLES = ['Ve', 'Ka', 'Or', 'Thal', 'Um', 'Se', 'Rho', 'Mi', 'An', 'Zor', 'Il', 'Eph', 'Nu', 'Cal', 'Ost', 'Yr'];

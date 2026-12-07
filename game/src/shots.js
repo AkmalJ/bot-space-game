@@ -4,10 +4,12 @@
 // orbit scan (3D), the chart (2D), the surface (2D). Nothing here fakes
 // a system; every figure on the HUD is a value the game itself produced.
 
-import { planetPosition } from './sectorGeneration.js';
-import { planetClassById } from './planetClasses.js';
-import { CODEX_ENTRIES } from './codexEntries.js';
-import { WORLD } from './config.js';
+import { planetPosition } from './voyage/sectorGeneration.js';
+import { planetClassById } from './voyage/planetClasses.js';
+import { CODEX_ENTRIES } from './voyage/codexEntries.js';
+import { WORLD } from './core/config.js';
+import { UMBRA_HALF_WIDTH, PENUMBRA_HALF_WIDTH } from './chart/eclipseShadow.js';
+import { UPGRADES } from './voyage/upgrades.js';
 
 function syncSol(state) {
   state.sol = Math.floor(state.elapsed / WORLD.solSeconds) + 1;
@@ -182,25 +184,79 @@ export function stageShot(name, ctx) {
     return 'flight';
   }
 
-  // cover: the hero frame — Beacon II already lit behind the ship,
-  // Beacon III's world ahead in the dark, its beacon pillar standing
-  // over it. The camera trails off the ship's quarter (hero): the
-  // dart hull and survey ring in the foreground, the destination
-  // ahead in the same frame, sails furled because there is no
-  // light here to drink.
+  if (name === 'discovery') {
+    // The discovery frame: the rover stands at the star-map chamber
+    // it has just searched, close in, and the find itself takes the
+    // banner — a discovery that lands, with its effect printed under
+    // it. The shrine and its pillar stay in the middle distance: the
+    // next decision, already visible.
+    const planet = beaconPlanets[2];
+    const star = beaconStars[2];
+    state.elapsed = elapsedForUmbraOn(star, 49);
+    syncSol(state);
+    applyLateGame(state, log, { scannedStars: beaconStars, codexSkip: ['beacon-three', 'the-long-verge', 'umbra-atlas'] });
+    state.surfaceStyle = '5';
+    state.shotRoverAt = 'site';
+    log('land', `Down on ${planet.name} (Relic World) — dark side; the sites are lit.`);
+    log('site', 'Star-map chamber searched: +6 data, +4 salvage.');
+    log('route', 'Beacon III plinth ahead — up the lamp-lit way, dead ahead, glowing.');
+    state.lastDiscovery = CODEX_ENTRIES.find((e) => e.id === 'choir-ruin');
+    state.pendingLanding = { planetId: planet.id };
+    return 'surface';
+  }
+
+  if (name === 'station') {
+    // The station frame: the ship hangs off the Verge Station's dock
+    // ring in open light, and the log shows the economy working —
+    // salvage sold, hull patched, upgrades fitted. The upgrades were
+    // invisible in every earlier set; here the station's own label,
+    // the trade lines and the station rule card carry them.
+    const stationPos = { x: -420, y: 60, z: -520 };
+    state.elapsed = elapsedForUmbraOn({ x: -stationPos.x, z: -stationPos.z }, 44);
+    syncSol(state);
+    applyLateGame(state, log, { scannedStars: beaconStars, codexSkip: ['beacon-three', 'the-long-verge', 'umbra-atlas'] });
+    for (const id of ['sails', 'lens']) {
+      state.ownedUpgrades.push(id);
+      UPGRADES.find((u) => u.id === id).apply(state);
+    }
+    const r = state.resources;
+    r.salvage = 0;
+    r.credits = 550;
+    r.hull = 96;
+    const from = { x: stationPos.x + 125, y: stationPos.y + 10, z: stationPos.z + 95 };
+    aimShipAt(flight, from, stationPos);
+    flight.camStyle = 'hero';
+    state.atStation = true;
+    state.lastDiscovery = null;
+    log('trade', 'Sold 23 salvage at Verge Station for 138 credits.');
+    log('trade', 'Station patched 14 hull for 28 credits.');
+    log('trade', 'Upgrade fitted: Wide Sails — Harvest rate +50% in light.');
+    log('trade', 'Upgrade fitted: Long Lens — Scan range 340 → 520.');
+    return 'flight';
+  }
+
+  // cover: the core-loop frame — the ship rides the terminator of
+  // Beacon III's system, the last of the light behind it, the dark
+  // world ahead with its ruins lit. One frame holding the game's
+  // whole decision: drink the light while it lasts, then cross.
+  // The clock is solved so the system's bearing sits mid-penumbra,
+  // and the ship approaches on the Heart's own line, inside the
+  // same band of twilight as its destination.
   const planet = beaconPlanets[2];
   const star = beaconStars[2];
-  state.elapsed = elapsedForUmbraOn(star, 47);
+  const midPenumbra = UMBRA_HALF_WIDTH + (PENUMBRA_HALF_WIDTH - UMBRA_HALF_WIDTH) / 2;
+  state.elapsed = elapsedForUmbraOn(star, 47) + (midPenumbra / (Math.PI * 2)) * WORLD.umbraSolsPerRevolution * WORLD.solSeconds;
   syncSol(state);
   applyLateGame(state, log, { scannedStars: beaconStars, codexSkip: ['beacon-three', 'the-long-verge', 'umbra-atlas'] });
   const pPos = planetPosition(planet, star, state.elapsed);
-  const back = 170;
-  const from = { x: pPos.x - Math.sin(0.8) * back, y: pPos.y + 40, z: pPos.z - Math.cos(0.8) * back };
+  const dHeart = Math.hypot(pPos.x, pPos.z) || 1;
+  const back = 128;
+  const from = { x: pPos.x - (pPos.x / dHeart) * back, y: pPos.y + 40, z: pPos.z - (pPos.z / dHeart) * back };
   aimShipAt(flight, from, pPos);
   flight.camStyle = 'hero';
   flight.thrusting = true;
-  const beaconTwo = CODEX_ENTRIES.find((e) => e.id === 'beacon-two');
-  state.lastDiscovery = beaconTwo;
-  log('find', 'BEACON II LIT — its plinth sang at 41 Hz and the dark let go.');
+  state.lastDiscovery = null;
+  log('sail', 'On the terminator: sails drink at ×0.35 — enough to think, not enough to waste.');
+  log('route', 'Beacon III ahead in the dark: cross, search, sail home in the light.');
   return 'flight';
 }

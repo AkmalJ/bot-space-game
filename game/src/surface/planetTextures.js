@@ -7,7 +7,7 @@
 // Painters run once per planet at sector build; plain CanvasTextures,
 // no image files, no network.
 
-import { mulberry32, rngRange, makeNoise2D, fbm2 } from './seededRandom.js';
+import { mulberry32, rngRange, makeNoise2D, fbm2 } from '../core/seededRandom.js';
 
 const GIANTS = new Set(['storm']);
 const WATERS = new Set(['ocean', 'verdant', 'garden']);

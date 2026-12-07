@@ -3,8 +3,8 @@
 // harvest, scans, landings, the shop — goes through these functions so the
 // figures can never disagree with each other.
 
-import { START, WORLD } from './config.js';
-import { harvestMultiplier } from './eclipseShadow.js';
+import { START, WORLD } from '../core/config.js';
+import { harvestMultiplier } from '../chart/eclipseShadow.js';
 
 export function freshResources() {
   return {

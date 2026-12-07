@@ -5,7 +5,8 @@
 // racing winners used: a big named moment on top, a rule with a formula
 // at the bottom, and a spec strip under everything.
 
-import { SPEC, RULE_LINE } from './config.js';
+import { SPEC, RULE_LINE } from '../core/config.js';
+import { UPGRADES } from '../voyage/upgrades.js';
 
 export const SPEC_STRIP = `${SPEC.starCount} STARS · ${SPEC.planetCount} WORLDS · ${SPEC.planetClasses} CLASSES · ${SPEC.codexEntries} CODEX FINDS · ${SPEC.anomalies} ANOMALIES · ${SPEC.upgrades} UPGRADES · ${SPEC.beacons} BEACONS · 1 ECLIPSE`;
 
@@ -17,6 +18,18 @@ export function bannerFor(state) {
       sub: `Umbra sweeps every 6 sols · lit = harvest · dark = ruins · penumbra = trickle`,
     };
   }
+  if (state.lastDiscovery) {
+    return {
+      headline: `FOUND — ${state.lastDiscovery.title.toUpperCase()}`,
+      sub: state.lastDiscovery.effect,
+    };
+  }
+  if (state.atStation && state.mode === 'flight') {
+    return {
+      headline: 'VERGE STATION — SELL · REPAIR · UPGRADE',
+      sub: `Salvage ×6 · hull 2 credits a point · ${state.ownedUpgrades.length} of ${UPGRADES.length} fitted · keys 1–8 buy`,
+    };
+  }
   if (state.mode === 'surface') {
     const p = state.landedPlanet;
     return {
@@ -24,10 +37,10 @@ export function bannerFor(state) {
       sub: p ? `${p.className} · hazard: ${p.hazard}` : '',
     };
   }
-  if (state.lastDiscovery) {
+  if (state.mode === 'flight' && state.lightState === 'penumbra') {
     return {
-      headline: `FOUND — ${state.lastDiscovery.title.toUpperCase()}`,
-      sub: state.lastDiscovery.effect,
+      headline: 'ON THE TERMINATOR — LIGHT BEHIND · RUINS AHEAD',
+      sub: 'Penumbra trickle: harvest ×0.35 · cross on full tanks, search the dark, sail home in the light',
     };
   }
   if (nearest && nearest.distance < 340) {
@@ -60,6 +73,14 @@ export function infoCardFor(state) {
       title: 'SEARCH RULE',
       body: 'Drive into a lit site marker and hold SPACE to search. Dark sites give codex finds; lit sites give salvage and data.',
       value: `SITES FOUND ${state.sitesFound}/${state.sitesTotal} HERE`,
+    };
+  }
+  if (state.atStation && state.mode === 'flight') {
+    const next = UPGRADES.find((u) => !state.ownedUpgrades.includes(u.id));
+    return {
+      title: 'STATION RULE',
+      body: 'Everything the dark gives up is sold here: salvage becomes credits, credits become hull and upgrades — and every upgrade bends the next route.',
+      value: next ? `NEXT: ${next.name.toUpperCase()} — ${next.cost} CREDITS` : 'ALL UPGRADES FITTED',
     };
   }
   return {

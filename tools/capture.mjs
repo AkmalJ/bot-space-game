@@ -14,7 +14,7 @@ import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 
 const CHROME = process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-linux64/chrome-headless-shell';
-const NAMES = { cover: '1-cover.jpg', orbit: '2-orbit.jpg', chart: '3-chart.jpg', surface: '4-surface.jpg' };
+const NAMES = { cover: '1-cover.jpg', discovery: '2-orbit.jpg', chart: '3-chart.jpg', station: '4-surface.jpg', orbit: '2-orbit.jpg', surface: '4-surface.jpg' };
 // Style variants of the chart (chartC, chartD) render the same staged
 // frame through an alternate chart style and land in /tmp, so an
 // experiment never overwrites a shipping screenshot.
@@ -23,8 +23,9 @@ for (const a of process.argv.slice(2)) {
   if (NAMES[a]) jobs.push({ shot: a, style: '', out: new URL(`../screenshots/${NAMES[a]}`, import.meta.url), name: NAMES[a] });
   else if (/^chart([CDEF])$/.test(a)) jobs.push({ shot: 'chart', style: a.slice(5), out: `/tmp/chart-${a.slice(5)}.jpg`, name: `chart-${a.slice(5)}.jpg` });
   else if (/^surface([12346])$/.test(a)) jobs.push({ shot: 'surface', surf: a.slice(7), out: `/tmp/surface-${a.slice(7)}.jpg`, name: `surface-${a.slice(7)}.jpg` });
+  else if (/^hud([BC])$/.test(a)) jobs.push({ shot: 'cover', hud: a.slice(3), out: `/tmp/hud-${a.slice(3)}.jpg`, name: `hud-${a.slice(3)}.jpg` });
 }
-if (!jobs.length) for (const k of Object.keys(NAMES)) jobs.push({ shot: k, style: '', out: new URL(`../screenshots/${NAMES[k]}`, import.meta.url), name: NAMES[k] });
+if (!jobs.length) for (const k of ['cover', 'discovery', 'chart', 'station']) jobs.push({ shot: k, style: '', out: new URL(`../screenshots/${NAMES[k]}`, import.meta.url), name: NAMES[k] });
 
 const chrome = spawn(CHROME, ['--headless', '--disable-gpu-sandbox', '--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--remote-debugging-port=9333', '--window-size=1280,720', 'about:blank'], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -66,7 +67,7 @@ for (const job of jobs) {
   const { result: { sessionId } } = await send('Target.attachToTarget', { targetId, flatten: true });
   await send('Page.enable', {}, sessionId);
   await send('Runtime.enable', {}, sessionId);
-  await send('Page.navigate', { url: `http://localhost:8080/?shot=${job.shot}&seed=20261204${job.style ? `&chartstyle=${job.style}` : ''}${job.surf ? `&surfstyle=${job.surf}` : ''}` }, sessionId);
+  await send('Page.navigate', { url: `http://localhost:8080/?shot=${job.shot}&seed=20261204${job.style ? `&chartstyle=${job.style}` : ''}${job.surf ? `&surfstyle=${job.surf}` : ''}${job.hud ? `&hudstyle=${job.hud}` : ''}` }, sessionId);
   let ready = false;
   for (let i = 0; i < 60 && !ready; i++) {
     const r = await send('Runtime.evaluate', {

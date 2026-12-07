@@ -6,10 +6,10 @@
 // geometry, not in a caption.
 
 import * as THREE from 'three';
-import { paintPlanetTexture, paintCloudTexture, paintRingTexture, paintGlowSprite, paintNebulaTexture, paintGalaxyTexture, paintStarTexture, paintSpaceDomeTexture } from './planetTextures.js';
-import { planetClassById } from './planetClasses.js';
+import { paintPlanetTexture, paintCloudTexture, paintRingTexture, paintGlowSprite, paintNebulaTexture, paintGalaxyTexture, paintStarTexture, paintSpaceDomeTexture } from '../surface/planetTextures.js';
+import { planetClassById } from '../voyage/planetClasses.js';
 import { buildShip } from './shipModel.js';
-import { mulberry32, rngRange } from './seededRandom.js';
+import { mulberry32, rngRange } from '../core/seededRandom.js';
 
 export function makeTextSprite(text, { size = 44, color = '#e8f2ff', weight = 700 } = {}) {
   const canvas = document.createElement('canvas');

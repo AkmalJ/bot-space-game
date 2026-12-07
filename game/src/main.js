@@ -8,23 +8,23 @@
 // landings and the chart — every system under both skins is one game.
 
 import * as THREE from 'three';
-import { SPEC, WORLD } from './config.js';
-import { generateSector, planetPosition } from './sectorGeneration.js';
-import { planetClassById } from './planetClasses.js';
-import { lightStateAt, isInUmbra } from './eclipseShadow.js';
-import { freshResources, tickFlightEconomy, payScan, clampResources, isDead, isStranded } from './resources.js';
-import { freshBonuses, UPGRADES, buyUpgrade } from './upgrades.js';
-import { placeAnomalies } from './anomalies.js';
-import { freshLog, logLine, recordCodex } from './discoveryLog.js';
-import { CODEX_ENTRIES } from './codexEntries.js';
-import { buildFlightScene } from './flightScene.js';
-import { buildSurfaceScene } from './surfaceScene.js';
-import { ScanPulse } from './scanPulse.js';
-import { freshFlight, stepFlight, poseShipAndCamera } from './flightPhysics.js';
-import { drawChart } from './chartMap.js';
-import { renderHud } from './hud.js';
-import { createInput } from './inputKeys.js';
-import { createAudio } from './audioCues.js';
+import { SPEC, WORLD } from './core/config.js';
+import { generateSector, planetPosition } from './voyage/sectorGeneration.js';
+import { planetClassById } from './voyage/planetClasses.js';
+import { lightStateAt, isInUmbra } from './chart/eclipseShadow.js';
+import { freshResources, tickFlightEconomy, payScan, clampResources, isDead, isStranded } from './voyage/resources.js';
+import { freshBonuses, UPGRADES, buyUpgrade } from './voyage/upgrades.js';
+import { placeAnomalies } from './voyage/anomalies.js';
+import { freshLog, logLine, recordCodex } from './voyage/discoveryLog.js';
+import { CODEX_ENTRIES } from './voyage/codexEntries.js';
+import { buildFlightScene } from './flight/flightScene.js';
+import { buildSurfaceScene } from './surface/surfaceScene.js';
+import { ScanPulse } from './flight/scanPulse.js';
+import { freshFlight, stepFlight, poseShipAndCamera } from './flight/flightPhysics.js';
+import { drawChart } from './chart/chartMap.js';
+import { renderHud } from './ui/hud.js';
+import { createInput } from './core/inputKeys.js';
+import { createAudio } from './core/audioCues.js';
 import { stageShot } from './shots.js';
 
 const params = new URLSearchParams(location.search);
@@ -39,6 +39,7 @@ const anomalies = placeAnomalies(SEED, sector.stars);
 const state = {
   mode: 'flight',
   chartStyle: params.get('chartstyle') || 'C',
+  hudStyle: params.get('hudstyle') || 'C',
   surfaceStyle: params.get('surfstyle') || '6',
   elapsed: 0,
   sol: 1,
@@ -305,7 +306,7 @@ if (SHOT) {
     // nose toward the shrine — close enough that the monument fills
     // the middle distance, with way lamps, the ringed sister world
     // and the eclipse stacked ahead of it.
-    const plinth = surfaceWorld ? surfaceWorld.siteObjects.find((o) => o.site.name.includes('beacon plinth')) : null;
+    const plinth = surfaceWorld ? surfaceWorld.siteObjects.find((o) => o.site.name.includes(state.shotRoverAt === 'site' ? 'star-map chamber' : 'beacon plinth')) : null;
     if (plinth) {
       const rover = surfaceWorld.rover;
       // The staged spot is chosen against the terrain, not by a fixed
@@ -319,7 +320,7 @@ if (SHOT) {
       const plinthGround = surfaceWorld.groundLiftAt(tx, tz);
       let bestF = 0.52;
       let bestScore = Infinity;
-      for (const f of [0.46, 0.52, 0.58]) {
+      for (const f of (state.shotRoverAt === 'site' ? [0.55, 0.63, 0.71] : [0.46, 0.52, 0.58])) {
         const px = sx + (tx - sx) * f;
         const pz = sz + (tz - sz) * f;
         // Only stands near the composed halfway distance are allowed;
@@ -545,7 +546,8 @@ function frame(now) {
   }
   // Number keys buy upgrades when the station is near.
   const stationPos = flightWorld.station.position;
-  if (flight.position.distanceTo(stationPos) < 160) {
+  state.atStation = flight.position.distanceTo(stationPos) < 160;
+  if (state.atStation) {
     for (let i = 0; i < UPGRADES.length; i++) {
       if (input.held[`Digit${i + 1}`] && buyUpgrade(state, UPGRADES[i].id)) {
         log('trade', `Upgrade fitted: ${UPGRADES[i].name} — ${UPGRADES[i].blurb}`);
